@@ -356,10 +356,11 @@ function productForm(p, mount) {
 /* ============================ ORDERS ============================ */
 async function renderOrders() {
   const s = screen("Orders", el("button", { class: "btn ghost", onclick: () => orderForm(null, { mount: s.form, done: renderOrders }) }, ["New order"]));
-  const [r] = await Promise.all([api("listOrders"), loadProducts(), loadMaterials()]);
+  const [r, rq] = await Promise.all([api("listOrders"), api("listRequests"), loadProducts(), loadMaterials()]);
   if (!s.alive()) return;
   if (!r.ok) { s.body.replaceChildren(); return fail(r); }
-  if (!r.data.length) return s.body.replaceChildren(el("p", { class: "empty" }, ["No open orders."]));
+  const reqs = requestsBlock(rq.ok ? rq.data : [], s.form);
+  if (!r.data.length) return s.body.replaceChildren(el("p", { class: "empty" }, ["No open orders."]), reqs);
   s.body.replaceChildren(el("div", { class: "list" }, r.data.map(o => el("div", { class: "card" }, [
     el("div", { class: "card-main" }, [
       el("div", { class: "card-title" }, ["#" + o.no + " · " + o.type + (o.price !== "" ? " · " + euro(o.price) : "") + (o.source === "web" ? " · website" : "")]),
@@ -382,7 +383,44 @@ async function renderOrders() {
         toast("Order deleted."); renderOrders();
       }, "danger")
     ])
-  ]))));
+  ]))), reqs);
+}
+
+// Prop requests from the website ("Request a prop"): not orders yet. "Make order" opens the
+// order form filled in from the request; once saved it goes to the to-do and the request
+// leaves this list. "Close" removes it from the list (the row stays in Clients › Requests).
+function requestsBlock(list, mount) {
+  if (!list.length) return null;
+  const when = d => { const x = new Date(d); return isNaN(x) ? "" : x.toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
+  return el("div", { class: "reqs" }, [
+    el("h2", { class: "sub" }, ["Prop requests · " + list.length]),
+    el("p", { class: "hint" }, ["Sent from the website. Reply by email with price and time; when they say yes, make it an order."]),
+    el("div", { class: "list" }, list.map(q => el("div", { class: "card" }, [
+      el("div", { class: "card-main" }, [
+        el("div", { class: "card-title" }, [q.name + (q.company ? " · " + q.company : "") + " · " + when(q.date)]),
+        el("div", { class: "card-meta req-what" }, [q.what]),
+        el("div", { class: "card-meta" }, [["Qty " + (q.quantity || "1"), q.needBy ? "needed by " + q.needBy : "", q.colour ? "colours: " + q.colour : "", q.budget ? "budget " + q.budget : "", q.delivery].filter(Boolean).join(" · ")]),
+        el("div", { class: "card-meta" }, [el("a", { href: "mailto:" + q.email }, [q.email]), q.phone ? " · " + q.phone : ""]),
+        q.link ? el("div", { class: "card-meta" }, [el("a", { href: q.link, target: "_blank", rel: "noopener" }, ["Link"])]) : null,
+        q.folder ? el("div", { class: "card-meta" }, [el("a", { href: q.folder, target: "_blank", rel: "noopener" }, ["Files (" + (q.files.split(",").filter(Boolean).length) + ")"])]) : null
+      ]),
+      el("div", { class: "actions" }, [
+        el("button", { type: "button", class: "btn ghost small", onclick: () => orderForm(null, {
+          mount, done: renderOrders,
+          prefill: { name: q.what.split("\n")[0].slice(0, 60), link: q.link, copies: Math.max(1, parseInt(q.quantity, 10) || 1),
+            notes: "Prop request from " + q.name + (q.company ? " (" + q.company + ")" : "") + " — " + q.email + (q.phone ? ", " + q.phone : "") +
+              (q.needBy ? "\nNeeded by: " + q.needBy : "") + (q.colour ? "\nColours: " + q.colour : "") + "\n" + q.what },
+          onSaved: r => api("closeRequest", { id: q.id, status: "order", orderNo: r.no })
+        }) }, ["Make order"]),
+        icon("x", "Close this request", async () => {
+          if (!(await dialog({ title: "Close the request from " + q.name + "?", text: "It leaves this list. It stays in the Clients sheet (Requests tab).", ok: "Close" }))) return;
+          const d = await api("closeRequest", { id: q.id, status: "closed" });
+          if (!d.ok) return fail(d);
+          toast("Request closed."); renderOrders();
+        }, "danger")
+      ])
+    ])))
+  ]);
 }
 
 // "Payment received": the engine prepares the confirmation email in the customer's language;
@@ -421,7 +459,8 @@ function orderForm(order, opts) {
   const lines = isNew ? [] : order.pieces.map(p => Object.assign({}, p));
   const type = el("select", {}, ORDER_TYPES.map(t => el("option", { value: t, selected: !isNew && order.type === t }, [t])));
   const price = number(isNew ? "" : order.price, "agreed price", "0.01");
-  const notes = el("textarea", { placeholder: "Anything Albert should know: several parts, special requirements…" }, [isNew ? "" : order.notes]);
+  const pre = (isNew && opts.prefill) || null;
+  const notes = el("textarea", { placeholder: "Anything Albert should know: several parts, special requirements…" }, [isNew ? (pre ? pre.notes : "") : order.notes]);
   const rows = el("div", { class: "rows" });
 
   function lineRow(line) {
@@ -454,9 +493,9 @@ function orderForm(order, opts) {
     ]);
     return row;
   }
-  const addLine = () => { const line = { id: newId(), productId: "", name: "", link: "", material: "", color: "", anyColor: false, copies: 1, grams: "" }; lines.push(line); rows.appendChild(lineRow(line)); };
+  const addLine = (p) => { const line = Object.assign({ id: newId(), productId: "", name: "", link: "", material: "", color: "", anyColor: false, copies: 1, grams: "" }, p || {}); lines.push(line); rows.appendChild(lineRow(line)); };
   lines.forEach(l => rows.appendChild(lineRow(l)));
-  if (isNew) addLine();
+  if (isNew) addLine(pre ? { name: pre.name, link: pre.link || "", copies: pre.copies || 1 } : null);
 
   const save = el("button", { class: "btn", type: "submit" }, ["Save order"]);
   const form = el("form", { class: "panel", onsubmit: async e => {
@@ -473,6 +512,7 @@ function orderForm(order, opts) {
     const r = await api("saveOrder", { order: { key, type: type.value, price: price.value, notes: notes.value, pieces } });
     save.disabled = false; save.textContent = "Save order";
     if (!r.ok) return fail(r);
+    if (opts.onSaved) await opts.onSaved(r);
     toast(r.created ? "Order #" + r.no + " added to the to-do list." : "Order #" + r.no + " updated.");
     opts.mount.replaceChildren(); opts.done();
   } }, [

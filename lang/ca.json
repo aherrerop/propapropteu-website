@@ -416,7 +416,9 @@
     "err": "No s'ha pogut enviar. Torna-ho a provar o escriu-nos.",
     "tooBig": "{name} supera els 10 MB. Fes servir el camp d'enllaç per a arxius grans.",
     "tooMany": "Màxim 5 arxius.",
-    "badType": "{name}: tipus d'arxiu no admès."
+    "badType": "{name}: tipus d'arxiu no admès.",
+    "colour": "Material i colors",
+    "colourPh": "P. ex. PLA negre, o «els mateixos colors que el model»"
   },
   "ui": {
     "skip": "Salta al contingut",

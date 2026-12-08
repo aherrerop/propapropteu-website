@@ -24,7 +24,7 @@ function validTags_(list) {
 
 /* ============================ REQUEST A PROP ============================ */
 
-var REQUEST_COLS = ['Date', 'Name', 'Email', 'Phone', 'Company', 'What they need', 'Quantity', 'Needed by', 'Delivery', 'Budget', 'Link', 'Files', 'Folder', 'Request ID', 'Language'];
+var REQUEST_COLS = ['Date', 'Name', 'Email', 'Phone', 'Company', 'What they need', 'Quantity', 'Needed by', 'Delivery', 'Budget', 'Link', 'Files', 'Folder', 'Request ID', 'Language', 'Colour', 'Status', 'Order'];
 var REQUEST_MAX_FILES = 5, REQUEST_MAX_BYTES = 10 * 1024 * 1024;
 var REQUEST_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'mp4', 'mov', 'webm', 'm4v', 'pdf', 'stl', '3mf', 'obj', 'step', 'stp'];
 
@@ -70,7 +70,7 @@ function requestProp(req) {
   if (!validReqId_(reqId)) return { ok: false, error: 'missing' };
   var f = function (k, max) { return String(req[k] || '').trim().slice(0, max || 300); };
   var d = { name: f('name'), email: f('email'), phone: f('phone'), company: f('company'), what: f('what', 5000),
-    quantity: f('quantity', 40), needBy: f('needBy', 40), delivery: f('delivery', 60), budget: f('budget', 80), link: f('link', 600), lang: f('lang', 4) };
+    quantity: f('quantity', 40), needBy: f('needBy', 40), delivery: f('delivery', 60), budget: f('budget', 80), link: f('link', 600), lang: f('lang', 4), colour: f('colour', 160) };
   if (!d.name || !d.email || !d.what) return { ok: false, error: 'missing' };
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return { ok: false, error: 'email' };
 
@@ -88,12 +88,12 @@ function requestProp(req) {
   }
   var row = { 'Date': new Date(), 'Name': d.name, 'Email': d.email, 'Phone': d.phone, 'Company': d.company, 'What they need': d.what,
     'Quantity': d.quantity, 'Needed by': d.needBy, 'Delivery': d.delivery, 'Budget': d.budget, 'Link': d.link,
-    'Files': files.map(function (x) { return x.getName(); }).join(', '), 'Folder': folderUrl, 'Request ID': reqId, 'Language': d.lang };
+    'Files': files.map(function (x) { return x.getName(); }).join(', '), 'Folder': folderUrl, 'Request ID': reqId, 'Language': d.lang, 'Colour': d.colour };
   sh.appendRow(v[0].map(function (h) { return row[String(h)] != null ? row[String(h)] : ''; }));
 
   var body = 'New prop request\n\n' +
     'Name: ' + d.name + '\nEmail: ' + d.email + '\nPhone: ' + (d.phone || '—') + '\nCompany: ' + (d.company || '—') + '\n' +
-    'Quantity: ' + (d.quantity || '—') + '\nNeeded by: ' + (d.needBy || '—') + '\nDelivery: ' + (d.delivery || '—') + '\nBudget: ' + (d.budget || '—') + '\n\n' +
+    'Quantity: ' + (d.quantity || '—') + '\nNeeded by: ' + (d.needBy || '—') + '\nDelivery: ' + (d.delivery || '—') + '\nBudget: ' + (d.budget || '—') + '\nMaterial / colours: ' + (d.colour || '—') + '\n\n' +
     'What they need:\n' + d.what + '\n\n' +
     (d.link ? 'Link to files: ' + d.link + '\n' : '') +
     (files.length ? 'Files (' + files.length + '): ' + folderUrl + '\n' + files.map(function (x) { return '· ' + x.getName() + ' — ' + x.getUrl(); }).join('\n') + '\n' : 'No files attached.\n') +
@@ -103,6 +103,36 @@ function requestProp(req) {
   if (blobs.length) opts.attachments = blobs;
   sendMail_(opts, 'request');
   return { ok: true };
+}
+
+// Managers: the prop requests still waiting for an answer (newest first), for the Orders screen.
+function listRequests() {
+  var sh = ensureTab_('clients', 'Requests', REQUEST_COLS), v = sh.getDataRange().getValues(), h = v[0].map(String), out = [];
+  var g = function (r, k) { var i = h.indexOf(k); return i < 0 ? '' : r[i]; };
+  for (var i = 1; i < v.length; i++) {
+    if (String(g(v[i], 'Status')).trim()) continue;
+    var dt = g(v[i], 'Date');
+    out.push({ id: String(g(v[i], 'Request ID')), date: dt instanceof Date ? dt.toISOString() : String(dt), name: String(g(v[i], 'Name')),
+      email: String(g(v[i], 'Email')), phone: String(g(v[i], 'Phone')), company: String(g(v[i], 'Company')), what: String(g(v[i], 'What they need')),
+      quantity: String(g(v[i], 'Quantity')), needBy: String(g(v[i], 'Needed by')), delivery: String(g(v[i], 'Delivery')), budget: String(g(v[i], 'Budget')),
+      link: String(g(v[i], 'Link')), colour: String(g(v[i], 'Colour')), files: String(g(v[i], 'Files')), folder: String(g(v[i], 'Folder')) });
+  }
+  out.reverse();
+  return { ok: true, data: out };
+}
+// Managers: mark a request as turned into an order ("order #12") or closed. It leaves the list;
+// the row stays in Clients!Requests.
+function closeRequest(session, id, status, orderNo) {
+  var sh = ensureTab_('clients', 'Requests', REQUEST_COLS), v = sh.getDataRange().getValues(), h = v[0].map(String);
+  var idCol = h.indexOf('Request ID'), stCol = h.indexOf('Status'), orCol = h.indexOf('Order');
+  for (var i = 1; i < v.length; i++) {
+    if (String(v[i][idCol]) !== String(id)) continue;
+    var st = status === 'order' ? 'Order' : 'Closed';
+    sh.getRange(i + 1, stCol + 1).setValue(st + ' — ' + who_(session) + ', ' + Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd'));
+    if (orderNo) sh.getRange(i + 1, orCol + 1).setValue('#' + orderNo);
+    return { ok: true };
+  }
+  return { ok: false, error: 'notfound', message: 'Request not found.' };
 }
 
 /* ============================ WEBSITE ORDERS: CUSTOMER EMAILS ============================ */

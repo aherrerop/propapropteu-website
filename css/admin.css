@@ -226,3 +226,9 @@ details.more[open] { display: flex; flex-direction: column; gap: 16px; }
   .pe-page { grid-template-columns: 1fr; gap: 20px; }
   .pe-right .pe-name { font-size: 1.7rem; }
 }
+
+/* ---- Orders: prop requests from the website ---- */
+.reqs { margin-top: 34px; }
+.reqs h2.sub { font-family: var(--display); font-weight: 400; font-size: 1.4rem; letter-spacing: .04em; text-transform: uppercase; margin: 0 0 4px; }
+.reqs .hint { margin-bottom: 12px; }
+.req-what { white-space: pre-line; color: var(--ink); }

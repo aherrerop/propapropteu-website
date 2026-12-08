@@ -416,7 +416,9 @@
     "err": "It couldn't be sent. Please try again or write to us.",
     "tooBig": "{name} is over 10 MB. Use the link field for large files.",
     "tooMany": "Up to 5 files.",
-    "badType": "{name}: file type not accepted."
+    "badType": "{name}: file type not accepted.",
+    "colour": "Material and colours",
+    "colourPh": "E.g. black PLA, or \"the same colours as the model\""
   },
   "ui": {
     "skip": "Skip to content",

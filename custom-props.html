@@ -47,6 +47,7 @@
         <label><span data-i18n="request.company"></span><input type="text" name="company" autocomplete="organization"></label>
       </div>
       <label><span data-i18n="request.what"></span><textarea name="what" required rows="6" data-i18n-placeholder="request.whatPh"></textarea></label>
+      <label><span data-i18n="request.colour"></span><input type="text" name="colour" data-i18n-placeholder="request.colourPh"></label>
       <div class="row2">
         <label><span data-i18n="request.quantity"></span><input type="number" name="quantity" min="1" step="1"></label>
         <label><span data-i18n="request.needBy"></span><input type="date" name="needBy"></label>
@@ -169,7 +170,7 @@
           btn.textContent = "…";
           const r = await api({ action: "requestProp", reqId, lang: I18N.lang, name: d.name, email: d.email, phone: d.phone,
             company: d.company, what: d.what, quantity: d.quantity, needBy: d.needBy, delivery: d.delivery,
-            budget: d.budget, link: d.link, company_hp: d.company_hp });
+            budget: d.budget, link: d.link, colour: d.colour, company_hp: d.company_hp });
           if (!r || !r.ok) throw new Error(r && r.error);
           form.reset(); files = []; draw();
           form.querySelectorAll("input,textarea,select,button").forEach(el => el.disabled = true);

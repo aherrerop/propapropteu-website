@@ -416,7 +416,9 @@
     "err": "No se ha podido enviar. Inténtalo de nuevo o escríbenos.",
     "tooBig": "{name} supera los 10 MB. Usa el campo de enlace para archivos grandes.",
     "tooMany": "Máximo 5 archivos.",
-    "badType": "{name}: tipo de archivo no admitido."
+    "badType": "{name}: tipo de archivo no admitido.",
+    "colour": "Material y colores",
+    "colourPh": "P. ej. PLA negro, o «los mismos colores que el modelo»"
   },
   "ui": {
     "skip": "Saltar al contenido",

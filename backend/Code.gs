@@ -31,7 +31,7 @@ var MUTATING = {
   placeOrder: 1, register: 1, reorder: 1, updateProfile: 1, getInvoice: 1, verifyPayment: 1,
   saveProduct: 1, deleteProduct: 1, saveMaterial: 1, deleteMaterial: 1, repurchase: 1, resetMaterials: 1,
   saveOrder: 1, deleteOrder: 1, setPrepared: 1, setGrams: 1, deletePiece: 1, printPiece: 1, failPiece: 1,
-  saveMaterials: 1, saveHighlights: 1, requestProp: 1, confirmPayment: 1,
+  saveMaterials: 1, saveHighlights: 1, requestProp: 1, confirmPayment: 1, closeRequest: 1,
   setupSystem: 1, saveSettings: 1, deleteClient: 1, addManager: 1, deleteManager: 1, purgeTest: 1
 };
 
@@ -93,6 +93,8 @@ function dispatch_(action, req) {
     case 'saveOrder':      return saveOrder(session, req.order);
     case 'deleteOrder':    return deleteOrder(session, req.key);
     case 'paymentDraft':   return paymentDraft(session, req.key);
+    case 'listRequests':   return listRequests();
+    case 'closeRequest':   return closeRequest(session, req.id, req.status, req.orderNo);
     case 'confirmPayment': return confirmPayment(session, req.key, req.subject, req.body);
     // To-do
     case 'todo':           return todo();
@@ -1220,7 +1222,7 @@ function logOps_(type, id, action, by, detail) {
 /* ================= RESILIENCE: version, health, self-test, recovery, visibility ================= */
 
 // Bump on every backend deploy so the dashboard can show which engine it's talking to.
-var ENGINE_VERSION = '2026-11-16.3';
+var ENGINE_VERSION = '2026-12-08.1';
 
 // Run a labelled phase: a failure is LOGGED (visible in Estat) and returned as a flag, never thrown.
 // Lets a multi-step action keep its critical result when a non-critical step fails.
