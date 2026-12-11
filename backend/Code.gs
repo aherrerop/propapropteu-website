@@ -90,6 +90,7 @@ function dispatch_(action, req) {
     case 'saveHighlights': return saveHighlights(session, req.list);
     // Orders
     case 'listOrders':     return listOrders();
+    case 'listDone':       return listDone();
     case 'saveOrder':      return saveOrder(session, req.order);
     case 'deleteOrder':    return deleteOrder(session, req.key);
     case 'paymentDraft':   return paymentDraft(session, req.key);
@@ -1222,7 +1223,7 @@ function logOps_(type, id, action, by, detail) {
 /* ================= RESILIENCE: version, health, self-test, recovery, visibility ================= */
 
 // Bump on every backend deploy so the dashboard can show which engine it's talking to.
-var ENGINE_VERSION = '2026-12-08.1';
+var ENGINE_VERSION = '2026-12-11.1';
 
 // Run a labelled phase: a failure is LOGGED (visible in Estat) and returned as a flag, never thrown.
 // Lets a multi-step action keep its critical result when a non-critical step fails.

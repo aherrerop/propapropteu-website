@@ -100,7 +100,7 @@ function dialog(o) {
 
 /* ============================ START ============================ */
 const MODES = {
-  workshop: [["products", "Products", renderProducts], ["orders", "Orders", renderOrders], ["todo", "To-do", renderTodo], ["materials", "Materials", renderMaterials]],
+  workshop: [["products", "Products", renderProducts], ["orders", "Orders", renderOrders], ["todo", "To-do", renderTodo], ["done", "Done", renderDone], ["materials", "Materials", renderMaterials]],
   website: [["highlights", "Highlights", renderHighlights], ["clients", "Clients", renderClients]]
 };
 const remember = (k, v) => { try { v === undefined ? 0 : sessionStorage.setItem(k, v); return sessionStorage.getItem(k); } catch (e) { return null; } };
@@ -364,7 +364,7 @@ async function renderOrders() {
   s.body.replaceChildren(el("div", { class: "list" }, r.data.map(o => el("div", { class: "card" }, [
     el("div", { class: "card-main" }, [
       el("div", { class: "card-title" }, ["#" + o.no + " · " + o.type + (o.price !== "" ? " · " + euro(o.price) : "") + (o.source === "web" ? " · website" : "")]),
-      el("div", { class: "card-meta" }, [o.pieces.map(p => (p.copies > 1 ? p.copies + "× " : "") + p.name + " (" + (p.material ? p.material + " " + (p.anyColor ? "any color" : p.color) : "material not set") + ")").join(" · ") || "—"]),
+      el("div", { class: "card-meta" }, [o.pieces.map(p => (p.status === "printed" ? "✓ " : "") + (p.copies > 1 ? p.copies + "× " : "") + p.name + " (" + (p.material ? p.material + " " + (p.anyColor ? "any color" : p.color) : "material not set") + ")").join(" · ") || "—"]),
       o.notes ? el("div", { class: "card-meta" }, [o.notes]) : null,
       o.printed ? el("div", { class: "card-meta" }, [o.open ? o.printed + " already printed" : "All printed"]) : null,
       o.source === "web" ? el("div", { class: "card-meta" }, [[o.customer, o.email, o.phone].filter(Boolean).join(" · ")]) : null,
@@ -484,10 +484,12 @@ function orderForm(order, opts) {
     link.addEventListener("input", () => { line.link = link.value; });
     copies.addEventListener("input", () => { const old = Number(line.copies || 1); line.copies = Math.max(1, Number(copies.value || 1)); autoWeight(old); });
     weight.addEventListener("input", () => { line.grams = weight.value; });
-    const row = el("div", { class: "line" }, [
-      el("div", { class: "line-cols" + (opts.weights ? " with-weight" : "") }, [
-        product, name, material, copies, opts.weights ? weight : null,
-        icon("x", "Remove this product", () => { lines.splice(lines.indexOf(line), 1); row.remove(); }, "danger")
+    const done = line.status === "printed";
+    const row = el("div", { class: "line" + (done ? " printed" : "") }, [
+      done ? el("div", { class: "line-tag" }, ["Printed — if it was recorded with the wrong roll, colour or weight, correct it here: the stock is fixed too."]) : null,
+      el("div", { class: "line-cols" + (opts.weights || done ? " with-weight" : "") }, [
+        product, name, material, copies, opts.weights || done ? weight : null,
+        done ? el("span") : icon("x", "Remove this product", () => { lines.splice(lines.indexOf(line), 1); row.remove(); }, "danger")
       ]),
       link, chips
     ]);
@@ -516,14 +518,35 @@ function orderForm(order, opts) {
     toast(r.created ? "Order #" + r.no + " added to the to-do list." : "Order #" + r.no + " updated.");
     opts.mount.replaceChildren(); opts.done();
   } }, [
-    el("h2", {}, [isNew ? "New order" : "Edit order #" + order.no]),
+    el("h2", {}, [isNew ? "New order" : "Edit order #" + order.no + (order.done ? " (done)" : "")]),
     el("div", { class: "cols c2" }, [field("Order type", type), field("Price (€)", price)]),
-    field("Products", el("div", {}, [rows, el("button", { type: "button", class: "btn ghost", style: "margin-top:10px", onclick: addLine }, ["Add product"])])),
+    field("Products", el("div", {}, [rows, el("button", { type: "button", class: "btn ghost", style: "margin-top:10px", onclick: () => addLine() }, ["Add product"])])),
     field("Notes", notes),
     el("div", { class: "foot" }, [save, el("button", { class: "link-btn", type: "button", onclick: () => opts.mount.replaceChildren() }, ["Cancel"])])
   ]);
   opts.mount.replaceChildren(form);
   form.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/* ============================ DONE ============================ */
+// Orders whose products are all printed, the most recently finished on top. The pencil opens
+// the same order form: price, notes and the printed lines (roll, colour, weight) can be corrected.
+async function renderDone() {
+  const s = screen("Done");
+  const [r] = await Promise.all([api("listDone"), State.products.length ? null : loadProducts(), loadMaterials()]);
+  if (!s.alive()) return;
+  if (!r.ok) { s.body.replaceChildren(); return fail(r); }
+  if (!r.data.length) return s.body.replaceChildren(el("p", { class: "empty" }, ["No done orders yet."]));
+  const day = d => { const x = new Date(d); return isNaN(x) ? "" : x.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); };
+  s.body.replaceChildren(el("div", { class: "list" }, r.data.map(o => el("div", { class: "card" }, [
+    el("div", { class: "card-main" }, [
+      el("div", { class: "card-title" }, ["#" + o.no + " · " + o.type + (o.price !== "" ? " · " + euro(o.price) : "") + (o.source === "web" ? " · website" : "") + " · done " + day(o.completedAt)]),
+      el("div", { class: "card-meta" }, [o.pieces.map(p => (p.copies > 1 ? p.copies + "× " : "") + p.name + " (" + p.material + " " + p.color + (p.grams !== "" ? ", " + grams(p.grams) : "") + ")").join(" · ") || "—"]),
+      o.customer ? el("div", { class: "card-meta" }, [o.customer]) : null,
+      o.notes ? el("div", { class: "card-meta" }, [o.notes]) : null
+    ]),
+    el("div", { class: "actions" }, [icon("edit", "Edit / correct", () => orderForm(o, { mount: s.form, done: renderDone }))])
+  ]))));
 }
 
 /* ============================ TO-DO ============================ */

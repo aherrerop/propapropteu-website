@@ -140,6 +140,38 @@ if (sandbox.slug_) {
   eq(sandbox.slug_('ATLAS', { atlas: true }), 'atlas-2', 'slug stays unique');
 } else fail('slug_ not found');
 
+// Correcting a printed line of a done order (Manage.gs saveOrder -> fixPrinted_ -> refreshFinance_),
+// on in-memory sheets: the grams go back to the wrong roll and come off the right one, once.
+if (sandbox.saveOrder && sandbox.MG_CACHE_) {
+  const table = (head, rows) => { let n = rows.length + 1; return { head, rows: rows.map((r, i) => Object.assign({ _row: i + 2 }, r)),
+    sh: { getRange: () => ({ setValues() {}, setValue() {} }), appendRow() { n++; }, getLastRow: () => n } }; };
+  const C = sandbox.MG_CACHE_; for (const k in C) delete C[k];
+  C.materials = table(['material', 'color', 'hex', 'grams', 'costPerRoll', 'lastTx'], [
+    { material: 'ABS', color: 'Red', grams: 900, costPerRoll: 13, lastTx: 'p1-aaaaaaaa' },
+    { material: 'PETG', color: 'Red', grams: 1000, costPerRoll: 20, lastTx: '' }]);
+  C.orders = table(['key', 'no', 'type', 'price', 'notes', 'status', 'completedAt'], [{ key: 'order-key-1', no: 7, type: 'Product', price: 30, notes: '', status: 'completed' }]);
+  C.pieces = table(['id', 'orderKey', 'orderNo', 'name', 'link', 'material', 'color', 'anyColor', 'copies', 'grams', 'status', 'roll', 'cost', 'deducted', 'fixes'],
+    [{ id: 'p1-aaaaaaaa', orderKey: 'order-key-1', orderNo: 7, name: 'Bracket', material: 'ABS', color: 'Red', anyColor: false, copies: 1, grams: 100, status: 'printed', roll: 'abs|red', cost: 1.3, deducted: true, fixes: '' }]);
+  C.history = table(['Piece ID', 'Material', 'Color', 'Grams', 'Cost (EUR)', 'Result', 'Product'], [{ 'Piece ID': 'p1-aaaaaaaa', Material: 'ABS', Color: 'Red', Grams: 100, 'Cost (EUR)': 1.3, Result: 'Printed' }]);
+  C.finances = table(['Order key', 'Internal cost (EUR)', 'Selling price (EUR)', 'Profit (EUR)', 'Grams'], [{ 'Order key': 'order-key-1', 'Internal cost (EUR)': 1.3, 'Selling price (EUR)': 30, 'Profit (EUR)': 28.7, Grams: 100 }]);
+  C.deleted = table(['Piece ID'], []);
+  const fix = (material, grams) => sandbox.saveOrder({ name: 'T' }, { key: 'order-key-1', type: 'Product', price: 30, notes: '',
+    pieces: [{ id: 'p1-aaaaaaaa', name: 'Bracket', material, color: 'Red', anyColor: false, copies: 1, grams }] });
+  const mat = m => C.materials.rows.find(r => r.material === m).grams;
+  let r = fix('PETG', 100);
+  eq(r.ok, true, 'done order can be saved');
+  eq(mat('ABS') + ' ' + mat('PETG'), '1000 900', 'fix: 100 g back on ABS Red, taken from PETG Red');
+  eq(C.pieces.rows[0].material + ' ' + C.pieces.rows[0].cost, 'PETG 2', 'fix: line now PETG, cost from PETG price');
+  eq(C.history.rows[0].Material + ' ' + C.finances.rows[0]['Internal cost (EUR)'], 'PETG 2', 'fix: history row and finances follow');
+  fix('PETG', 100);
+  eq(mat('ABS') + ' ' + mat('PETG'), '1000 900', 'saving again changes nothing');
+  fix('PETG', 120);
+  eq(mat('PETG') + ' ' + C.finances.rows[0].Grams, '880 120', 'weight fix on the same roll moves only the difference');
+  r = fix('PLA', 120);
+  eq(r.ok === false && mat('PETG') === 880, true, 'a roll that is not in Materials is refused and nothing moves');
+  for (const k in C) delete C[k];
+} else fail('saveOrder not found');
+
 // Delivery dates (backend/Website.gs): print time + 48 h, weekend -> Monday, shipping +1..2 working days
 if (sandbox.deliveryEta_ && sandbox.dayText_) {
   const d = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');

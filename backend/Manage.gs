@@ -24,7 +24,7 @@ var ORDER_TYPES = ['Product', 'Prototype', 'Personal'];
 var MG = {
   orders:    ['ops', 'Order list', ['key', 'no', 'created', 'by', 'type', 'price', 'notes', 'source', 'status', 'completedAt', 'emailSent',
               'customerName', 'email', 'phone', 'address', 'company', 'nif', 'billingAddress', 'lang', 'items', 'paidAt', 'invoiceNo', 'invoiceUrl', 'payEmailAt', 'delivery', 'printMin']],
-  pieces:    ['ops', 'Pieces', ['id', 'orderKey', 'orderNo', 'created', 'productId', 'name', 'link', 'material', 'color', 'anyColor', 'copies', 'grams', 'status', 'preparedAt', 'printedAt', 'roll', 'cost', 'deducted']],
+  pieces:    ['ops', 'Pieces', ['id', 'orderKey', 'orderNo', 'created', 'productId', 'name', 'link', 'material', 'color', 'anyColor', 'copies', 'grams', 'status', 'preparedAt', 'printedAt', 'roll', 'cost', 'deducted', 'fixes']],
   history:   ['ops', 'Print history', ['Date', 'Order', 'Type', 'Product', 'Link', 'Copies', 'Material', 'Color', 'Grams', 'Cost (EUR)', 'Stock left (g)', 'By', 'Piece ID', 'Result']],
   deleted:   ['ops', 'Deleted', ['Date', 'Order', 'Type', 'Product', 'Link', 'Copies', 'Material', 'Color', 'Order notes', 'By', 'Piece ID']],
   finances:  ['finance', 'Finances', ['Completed', 'Order', 'Type', 'Products', 'Grams', 'Selling price (EUR)', 'Internal cost (EUR)', 'Profit (EUR)', 'Notes', 'Order key', 'Failed prints (g)']],
@@ -151,6 +151,11 @@ function resetMaterials(session, list) {
 /* ============================ ORDERS ============================ */
 
 function pieceView_(p) {
+  // A printed line shows the roll it was really printed with (also for "colour not important").
+  if (String(p.status) === 'printed' && p.roll) {
+    var m = findMat_(tbl_('materials'), String(p.roll)), parts = String(p.roll).split('|');
+    p = Object.assign({}, p, { material: m ? m.material : String(parts[0] || '').toUpperCase(), color: m ? m.color : (parts[1] || ''), anyColor: false });
+  }
   return {
     id: String(p.id), orderKey: String(p.orderKey), orderNo: Number(p.orderNo || 0), created: iso_(p.created),
     productId: String(p.productId || ''), name: String(p.name || ''), link: String(p.link || ''),
@@ -214,23 +219,33 @@ function saveOrder(session, o) {
     return { ok: true, key: key, no: no, created: true, emailed: mailed };
   }
 
-  if (String(order.status) !== 'active') return { ok: false, error: 'closed', message: 'This order is already closed.' };
-  setRow_(ot, order, { type: type, price: price, notes: notes });
+  if (String(order.status) === 'deleted') return { ok: false, error: 'closed', message: 'This order was deleted.' };
   var mine = pt.rows.filter(function (r) { return String(r.orderKey) === key; }), seen = {};
+  var find = function (id) { var ex = null; mine.forEach(function (r) { if (String(r.id) === id) ex = r; }); return ex; };
+  // Check every correction of a printed line first, so nothing is written if one is wrong.
+  for (var k = 0; k < clean.length; k++) {
+    var px = find(clean[k].id);
+    if (px && String(px.status) === 'printed') { var err = checkFix_(px, clean[k]); if (err) return { ok: false, error: 'fix', message: err }; }
+  }
+  var wasDone = String(order.status) === 'completed', added = false;
+  setRow_(ot, order, { type: type, price: price, notes: notes });
   clean.forEach(function (c) {
     seen[c.id] = true;
-    var ex = null; mine.forEach(function (r) { if (String(r.id) === c.id) ex = r; });
-    if (!ex) { newPiece_(key, order.no, new Date(), c); return; }
+    var ex = find(c.id);
+    if (!ex) { newPiece_(key, order.no, new Date(), c); added = true; return; }
     var st = String(ex.status);
-    if (st !== 'todo' && st !== 'prepared') return;            // printed / deleted / mid-print: leave as is
+    if (st === 'printed') { fixPrinted_(session, ex, c, type); return; }
+    if (st !== 'todo' && st !== 'prepared') return;            // deleted / mid-print: leave as is
     setRow_(pt, ex, { productId: c.productId, name: c.name, link: c.link, material: c.material, color: c.color, anyColor: c.anyColor, copies: c.copies, grams: c.grams });
   });
+  // A done order that gets a new product goes back to the to-do until that one is printed too.
+  if (wasDone && added) setRow_(ot, order, { status: 'active' });
   // Lines removed from the form are deleted (and kept in the Deleted tab).
   mine.forEach(function (r) {
     var st = String(r.status);
     if (!seen[String(r.id)] && (st === 'todo' || st === 'prepared')) removePiece_(r, order, session);
   });
-  closeOrderIfDone_(key);
+  if (String(order.status) === 'completed') refreshFinance_(order); else closeOrderIfDone_(key);
   return { ok: true, key: key, no: Number(order.no), created: false };
 }
 // Mark a piece deleted and write a readable row in Operations!Deleted (once).
@@ -240,6 +255,39 @@ function removePiece_(r, order, session) {
     addRow_(dt, { 'Date': new Date(), 'Order': '#' + r.orderNo, 'Type': order ? order.type : '', 'Product': r.name, 'Link': r.link, 'Copies': Number(r.copies || 1),
       'Material': r.material, 'Color': isTrue_(r.anyColor) ? 'Color not important' : r.color, 'Order notes': order ? order.notes : '', 'By': who_(session), 'Piece ID': r.id });
   setRow_(tbl_('pieces'), r, { status: 'deleted' });
+}
+
+// Is this correction of a printed line possible? '' = yes, otherwise the reason.
+function checkFix_(p, c) {
+  if (c.anyColor || !c.color) return 'Choose the colour of the roll that was really used for "' + c.name + '".';
+  var g = c.grams === '' ? Number(p.grams || 0) : Number(c.grams);
+  if (!(g > 0)) return 'Enter the weight of "' + c.name + '".';
+  if (!findMat_(tbl_('materials'), matId(c.material, c.color))) return c.material + ' ' + c.color + ' is not in Materials. Add it there first.';
+  return '';
+}
+// A printed line was recorded with the wrong roll/colour or weight: the grams go back to the
+// roll they were taken from and are taken from the right one; the line, its Print history row
+// and (via refreshFinance_) the order's cost follow. Each correction has its own id, kept on the
+// rolls as lastTx, so a retry never moves the grams twice.
+function fixPrinted_(session, p, c, type) {
+  var pt = tbl_('pieces'), mt = tbl_('materials');
+  var oldRoll = String(p.roll || '') || matId(p.material, p.color), newRoll = matId(c.material, c.color);
+  var oldG = Number(p.grams || 0), newG = c.grams === '' ? oldG : Number(c.grams);
+  var same = { name: c.name, link: c.link, copies: c.copies, productId: c.productId };
+  if (oldRoll !== newRoll || oldG !== newG) {
+    var to = findMat_(mt, newRoll), from = findMat_(mt, oldRoll), tx = String(p.id) + ':fix' + (Number(p.fixes || 0) + 1);
+    if (from === to) {
+      if (String(to.lastTx) !== tx) setRow_(mt, to, { grams: Math.max(0, Number(to.grams || 0) + oldG - newG), lastTx: tx });
+    } else {
+      if (from && String(from.lastTx) !== tx + ':back') setRow_(mt, from, { grams: Number(from.grams || 0) + oldG, lastTx: tx + ':back' });
+      if (String(to.lastTx) !== tx + ':take') setRow_(mt, to, { grams: Math.max(0, Number(to.grams || 0) - newG), lastTx: tx + ':take' });
+    }
+    same.material = to.material; same.color = to.color; same.anyColor = false; same.roll = newRoll; same.grams = newG;
+    same.cost = money_(newG * Number(to.costPerRoll || 0) / 1000); same.fixes = Number(p.fixes || 0) + 1;
+  }
+  setRow_(pt, p, same);
+  var ht = tbl_('history'), h = byKey_(ht, 'Piece ID', p.id);
+  if (h) setRow_(ht, h, { 'Type': type, 'Product': c.name, 'Link': c.link, 'Copies': c.copies, 'Material': p.material, 'Color': p.color, 'Grams': Number(p.grams || 0), 'Cost (EUR)': Number(p.cost || 0) });
 }
 
 // The single "new order" alert. Sent once, only when the order row is first created.
@@ -261,7 +309,7 @@ function listOrders() {
   pt.rows.forEach(function (p) {
     var k = String(p.orderKey), st = String(p.status);
     if (st === 'printed') printed[k] = (printed[k] || 0) + 1;
-    if (isActive_(st)) (byOrder[k] = byOrder[k] || []).push(pieceView_(p));
+    if (isActive_(st) || st === 'printed') (byOrder[k] = byOrder[k] || []).push(pieceView_(p));
   });
   var out = [];
   ot.rows.forEach(function (o) {
@@ -275,6 +323,21 @@ function listOrders() {
   });
   out.sort(function (a, b) { return b.no - a.no; });
   return { ok: true, data: out };
+}
+
+// Done orders (every product printed), the most recently finished first (the Done screen).
+function listDone() {
+  var byOrder = {};
+  tbl_('pieces').rows.forEach(function (p) { if (String(p.status) === 'printed') (byOrder[String(p.orderKey)] = byOrder[String(p.orderKey)] || []).push(pieceView_(p)); });
+  var out = [];
+  tbl_('orders').rows.forEach(function (o) {
+    if (String(o.status) !== 'completed') return;
+    out.push({ key: String(o.key), no: Number(o.no), created: iso_(o.created), completedAt: iso_(o.completedAt), type: String(o.type),
+      price: o.price === '' ? '' : Number(o.price), notes: String(o.notes || ''), source: String(o.source || ''), customer: String(o.customerName || ''),
+      pieces: byOrder[String(o.key)] || [], done: true, open: false });
+  });
+  out.sort(function (a, b) { return (b.completedAt > a.completedAt) ? 1 : (b.completedAt < a.completedAt ? -1 : b.no - a.no); });
+  return { ok: true, data: out.slice(0, 300) };
 }
 
 // Delete a whole order: every open line goes to the Deleted tab.
@@ -457,8 +520,18 @@ function closeOrderIfDone_(key) {
   var printed = mine.filter(function (r) { return String(r.status) === 'printed'; });
   if (!printed.length) { setRow_(ot, order, { status: 'deleted', completedAt: new Date() }); return; }
 
-  var ft = tbl_('finances');
-  if (!byKey_(ft, 'Order key', key)) {
+  setRow_(ot, order, { status: 'completed', completedAt: new Date() });
+  refreshFinance_(order);
+}
+
+// The order's one Finances row: written when it is finished, rewritten when a done order is
+// corrected (price, product, roll or weight), so the numbers always match the order.
+function refreshFinance_(order) {
+  var key = String(order.key), ft = tbl_('finances');
+  var mine = tbl_('pieces').rows.filter(function (r) { return String(r.orderKey) === key; });
+  var printed = mine.filter(function (r) { return String(r.status) === 'printed'; });
+  if (!printed.length) return;
+  {
     var grams = 0, cost = 0, names = [];
     printed.forEach(function (r) {
       grams += Number(r.grams || 0); cost += Number(r.cost || 0);
@@ -471,11 +544,11 @@ function closeOrderIfDone_(key) {
       if (String(h['Result']) !== 'Failed') return;
       if (ids[String(h['Piece ID']).split(':fail:')[0]]) { waste += Number(h['Grams'] || 0); cost += Number(h['Cost (EUR)'] || 0); }
     });
-    var price = Number(order.price || 0);
-    addRow_(ft, { 'Completed': new Date(), 'Order': '#' + order.no, 'Type': order.type, 'Products': names.join(', '), 'Grams': grams,
-      'Selling price (EUR)': money_(price), 'Internal cost (EUR)': money_(cost), 'Profit (EUR)': money_(price - cost), 'Notes': order.notes, 'Order key': key, 'Failed prints (g)': waste });
+    var price = Number(order.price || 0), row = byKey_(ft, 'Order key', key);
+    var vals = { 'Order': '#' + order.no, 'Type': order.type, 'Products': names.join(', '), 'Grams': grams,
+      'Selling price (EUR)': money_(price), 'Internal cost (EUR)': money_(cost), 'Profit (EUR)': money_(price - cost), 'Notes': order.notes, 'Order key': key, 'Failed prints (g)': waste };
+    if (row) setRow_(ft, row, vals); else { vals['Completed'] = new Date(); addRow_(ft, vals); }
   }
-  setRow_(ot, order, { status: 'completed', completedAt: new Date() });
 }
 
 // A checkout on the public website also lands in the to-do (material still to be chosen).

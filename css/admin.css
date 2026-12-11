@@ -232,3 +232,7 @@ details.more[open] { display: flex; flex-direction: column; gap: 16px; }
 .reqs h2.sub { font-family: var(--display); font-weight: 400; font-size: 1.4rem; letter-spacing: .04em; text-transform: uppercase; margin: 0 0 4px; }
 .reqs .hint { margin-bottom: 12px; }
 .req-what { white-space: pre-line; color: var(--ink); }
+
+/* ---- order form: printed lines (correctable) ---- */
+.line.printed { background: var(--bg); border-radius: 8px; padding: 10px; }
+.line-tag { font-size: .78rem; color: var(--muted); margin-bottom: 8px; }
