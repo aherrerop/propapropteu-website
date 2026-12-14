@@ -194,6 +194,13 @@ function newPiece_(key, no, when, c) {
 
 // Create or update an order. The key and the piece ids are made by the browser when the
 // form opens, so saving the same form twice updates the same order instead of adding one.
+//
+// Two people can have the same order open. So an update writes ONLY what this person changed
+// compared with what their form loaded (`o.base`): anything someone else changed meanwhile
+// (a link, the weight, a note) is kept. Products are removed only when this person removed
+// them (`o.removed`); products someone else added meanwhile stay.
+var ORDER_PIECE_FIELDS = ['productId', 'name', 'link', 'copies', 'grams'];
+function sameVal_(a, b) { return String(a == null ? '' : a).trim() === String(b == null ? '' : b).trim(); }
 function saveOrder(session, o) {
   o = o || {};
   var key = String(o.key || '').trim();
@@ -218,35 +225,63 @@ function saveOrder(session, o) {
     var mailed = notifyNewOrder_(order);
     return { ok: true, key: key, no: no, created: true, emailed: mailed };
   }
-
   if (String(order.status) === 'deleted') return { ok: false, error: 'closed', message: 'This order was deleted.' };
-  var mine = pt.rows.filter(function (r) { return String(r.orderKey) === key; }), seen = {};
+
+  var base = o.base || null, basePieces = {}, warnings = [];
+  ((base && base.pieces) || []).forEach(function (b) { basePieces[String(b.id)] = b; });
+  var mine = pt.rows.filter(function (r) { return String(r.orderKey) === key; });
   var find = function (id) { var ex = null; mine.forEach(function (r) { if (String(r.id) === id) ex = r; }); return ex; };
+
+  // What this person changed on one existing product (everything else stays as it is now).
+  function changes(ex, c) {
+    var b = basePieces[c.id], cur = pieceView_(ex), patch = {};
+    ORDER_PIECE_FIELDS.forEach(function (f) {
+      if (b && sameVal_(c[f], b[f])) return;                       // not touched here
+      if (sameVal_(c[f], cur[f])) return;                          // already that value
+      if (b && !sameVal_(cur[f], b[f])) warnings.push('"' + cur.name + '": ' + f + ' had also been changed by someone else; your version was saved.');
+      patch[f] = c[f];
+    });
+    // Material + colour travel together.
+    var touched = !b || !sameVal_(c.material, b.material) || !sameVal_(c.color, b.color) || !!c.anyColor !== !!b.anyColor;
+    if (touched && (!sameVal_(c.material, cur.material) || !sameVal_(c.color, cur.color) || !!c.anyColor !== !!cur.anyColor)) {
+      patch.material = c.material; patch.color = c.color; patch.anyColor = c.anyColor;
+    }
+    return { patch: patch, merged: Object.assign({}, cur, patch, { id: c.id }) };
+  }
+
   // Check every correction of a printed line first, so nothing is written if one is wrong.
   for (var k = 0; k < clean.length; k++) {
     var px = find(clean[k].id);
-    if (px && String(px.status) === 'printed') { var err = checkFix_(px, clean[k]); if (err) return { ok: false, error: 'fix', message: err }; }
+    if (px && String(px.status) === 'printed') { var err = checkFix_(px, changes(px, clean[k]).merged); if (err) return { ok: false, error: 'fix', message: err }; }
   }
-  var wasDone = String(order.status) === 'completed', added = false;
-  setRow_(ot, order, { type: type, price: price, notes: notes });
+
+  var wasDone = String(order.status) === 'completed', added = false, op = {};
+  [['type', type], ['price', price], ['notes', notes]].forEach(function (x) {
+    var f = x[0], v = x[1];
+    if (base && sameVal_(v, base[f])) return;
+    if (sameVal_(v, order[f])) return;
+    if (base && !sameVal_(order[f], base[f])) warnings.push('The ' + f + ' of order #' + order.no + ' had also been changed by someone else; your version was saved.');
+    op[f] = v;
+  });
+  if (Object.keys(op).length) setRow_(ot, order, op);
+
   clean.forEach(function (c) {
-    seen[c.id] = true;
     var ex = find(c.id);
     if (!ex) { newPiece_(key, order.no, new Date(), c); added = true; return; }
-    var st = String(ex.status);
-    if (st === 'printed') { fixPrinted_(session, ex, c, type); return; }
+    var st = String(ex.status), ch = changes(ex, c);
+    if (st === 'printed') { fixPrinted_(session, ex, ch.merged, String(order.type)); return; }
     if (st !== 'todo' && st !== 'prepared') return;            // deleted / mid-print: leave as is
-    setRow_(pt, ex, { productId: c.productId, name: c.name, link: c.link, material: c.material, color: c.color, anyColor: c.anyColor, copies: c.copies, grams: c.grams });
+    if (Object.keys(ch.patch).length) setRow_(pt, ex, ch.patch);
   });
   // A done order that gets a new product goes back to the to-do until that one is printed too.
   if (wasDone && added) setRow_(ot, order, { status: 'active' });
-  // Lines removed from the form are deleted (and kept in the Deleted tab).
-  mine.forEach(function (r) {
-    var st = String(r.status);
-    if (!seen[String(r.id)] && (st === 'todo' || st === 'prepared')) removePiece_(r, order, session);
+  // Only the products this person removed are deleted (kept in the Deleted tab).
+  (o.removed || []).forEach(function (id) {
+    var r = find(String(id));
+    if (r && (String(r.status) === 'todo' || String(r.status) === 'prepared')) removePiece_(r, order, session);
   });
   if (String(order.status) === 'completed') refreshFinance_(order); else closeOrderIfDone_(key);
-  return { ok: true, key: key, no: Number(order.no), created: false };
+  return { ok: true, key: key, no: Number(order.no), created: false, warning: warnings.join(' ') };
 }
 // Mark a piece deleted and write a readable row in Operations!Deleted (once).
 function removePiece_(r, order, session) {

@@ -172,6 +172,37 @@ if (sandbox.saveOrder && sandbox.MG_CACHE_) {
   for (const k in C) delete C[k];
 } else fail('saveOrder not found');
 
+// Two people editing the same order: only what each one changed is written; nothing the
+// other added (a link, a product, a note) is lost; products go only when explicitly removed.
+if (sandbox.saveOrder && sandbox.MG_CACHE_) {
+  const table = (head, rows) => { let n = rows.length + 1; return { head, rows: rows.map((r, i) => Object.assign({ _row: i + 2 }, r)),
+    sh: { getRange: () => ({ setValues() {}, setValue() {} }), appendRow() { n++; }, getLastRow: () => n } }; };
+  const C = sandbox.MG_CACHE_; for (const k in C) delete C[k];
+  const P = { id: 'line-1-xxxxxx', orderKey: 'order-key-2', orderNo: 8, name: 'Bracket', link: '', material: 'PLA', color: 'Black', anyColor: false, copies: 1, grams: '', status: 'todo' };
+  C.orders = table(['key', 'no', 'type', 'price', 'notes', 'status'], [{ key: 'order-key-2', no: 8, type: 'Product', price: 10, notes: 'A', status: 'active' }]);
+  C.pieces = table(['id', 'orderKey', 'orderNo', 'created', 'productId', 'name', 'link', 'material', 'color', 'anyColor', 'copies', 'grams', 'status', 'roll', 'cost', 'deducted', 'fixes'], [Object.assign({}, P)]);
+  C.materials = table(['material', 'color', 'hex', 'grams', 'costPerRoll', 'lastTx'], []);
+  C.deleted = table(['Piece ID'], []); C.history = table(['Piece ID'], []); C.finances = table(['Order key'], []);
+  const base = { type: 'Product', price: 10, notes: 'A', pieces: [{ id: P.id, productId: '', name: 'Bracket', link: '', material: 'PLA', color: 'Black', anyColor: false, copies: 1, grams: '' }] };
+  // Meanwhile, Albert adds a link, a weight and a second product.
+  const row = C.pieces.rows[0]; row.link = 'https://makerworld.com/x'; row.grams = 40;
+  C.pieces.rows.push(Object.assign({ _row: 3 }, P, { id: 'line-2-yyyyyy', name: 'Clip' }));
+  // Yerai (with the older form) only renames the first product.
+  let r = sandbox.saveOrder({ name: 'Y' }, { key: 'order-key-2', type: 'Product', price: 10, notes: 'A', base, removed: [],
+    pieces: [{ id: P.id, name: 'Bracket v2', link: '', material: 'PLA', color: 'Black', anyColor: false, copies: 1, grams: '' }] });
+  eq(r.ok && row.name === 'Bracket v2', true, 'merge: my change is saved');
+  eq(row.link + ' ' + row.grams, 'https://makerworld.com/x 40', 'merge: the link and weight someone else added are kept');
+  eq(C.pieces.rows[1].status, 'todo', 'merge: a product someone else added is not deleted');
+  r = sandbox.saveOrder({ name: 'Y' }, { key: 'order-key-2', type: 'Product', price: 10, notes: 'B', base: Object.assign({}, base, { notes: 'A' }), removed: ['line-2-yyyyyy'],
+    pieces: [{ id: P.id, name: 'Bracket v2', link: 'https://makerworld.com/x', material: 'PLA', color: 'Black', anyColor: false, copies: 1, grams: 40 }] });
+  eq(C.pieces.rows[1].status + ' ' + C.orders.rows[0].notes, 'deleted B', 'merge: removing a product and editing notes work');
+  C.orders.rows[0].notes = 'changed by Albert';
+  r = sandbox.saveOrder({ name: 'Y' }, { key: 'order-key-2', type: 'Product', price: 10, notes: 'C', base: Object.assign({}, base, { notes: 'B' }), removed: [],
+    pieces: [{ id: P.id, name: 'Bracket v2', link: 'https://makerworld.com/x', material: 'PLA', color: 'Black', anyColor: false, copies: 1, grams: 40 }] });
+  eq(C.orders.rows[0].notes === 'C' && /also been changed/.test(r.warning), true, 'merge: both changed the notes -> mine saved, with a warning');
+  for (const k in C) delete C[k];
+} else fail('saveOrder not found');
+
 // Delivery dates (backend/Website.gs): print time + 48 h, weekend -> Monday, shipping +1..2 working days
 if (sandbox.deliveryEta_ && sandbox.dayText_) {
   const d = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');

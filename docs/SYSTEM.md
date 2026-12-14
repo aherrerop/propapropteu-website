@@ -72,6 +72,8 @@ customer accounts) are untouched.
 | `tools/run-tests.js` | `npm test` — syntax, duplicate functions, router check, and the grouping rules |
 
 Rules that keep the data safe:
+- Two people can edit the same order: the form sends what it loaded (`base`) and the products removed; `saveOrder` writes only the fields that person changed and never deletes products they did not remove (tested in run-tests.js).
+- Order forms are kept as drafts on the device (`Drafts` in js/admin.js, localStorage): after a reload or an expired login, Orders / To-do / Done offer "Continue" (same order key, so no duplicate). Browser test: tools/test-order-form.js.
 - Every tab is read by column **name**; new columns are added at the **end**.
 - Every write is keyed by an id and first checks what already exists, so a double
   click, refresh or retry never records a deduction, a history row, a finance row,
