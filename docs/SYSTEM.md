@@ -118,6 +118,7 @@ Nothing is called done until all of these pass:
 4. Live self-test: POST `{"action":"selfTest"}` — real write paths on ZZTEST-ST data (orders, merge, to-do, printing, Done, roll correction, delivered rolls, prop request, login token), no emails, everything removed after; then health again: row counts must equal the ones before.
 5. Site: `node tools/site-check.js` — every public page, phone + computer, no JS/console errors or broken files.
 6. Management screens: `node tools/test-order-form.js http://127.0.0.1:8765/` (repo served locally).
+6b. Run any engine function on the live server directly: `npm run fn -- health` / `npm run fn -- selfTest` (clasp user propaexec = propapropteu@gmail.com, own GCP project propapat-clasp no. 680534402768, OAuth key at C:\Users\aherr\clasp-propapat.json, API Executable deployment). It runs the latest PUSHED code.
 7. Then bless: `node tools/bless.js "note"` + a row in KNOWN_GOOD.md.
 
 (health/selfTest code: backend/SelfTest.gs. To curl: `curl -sL -H "Content-Type: text/plain" --data "{\"action\":\"health\"}" <engine /exec URL>`.)

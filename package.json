@@ -9,6 +9,7 @@
     "compare": "git diff known-good..HEAD --stat",
     "compare:full": "git diff known-good..HEAD",
     "bless": "node tools/bless.js",
-    "deploy:backend": "node tools/deploy-backend.js"
+    "deploy:backend": "node tools/deploy-backend.js",
+    "fn": "cd backend && clasp -u propaexec run"
   }
 }
