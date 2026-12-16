@@ -48,27 +48,28 @@ const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe
   await ev("localStorage.removeItem('ppt-order-drafts'); setMode('workshop','orders'); 1"); await sleep(1500);
   // 1. new order: type a name + link, then "reload"
   await ev(`document.querySelector('.head-actions .btn').click(); 1`); await sleep(500);
-  await ev(`(() => { const f = document.querySelector('#view form.order-form'); const t = f.querySelectorAll('input[type=text]'); t[0].value = 'Phone stand'; t[0].dispatchEvent(new Event('input', {bubbles:true})); t[1].value = 'https://makerworld.com/abc'; t[1].dispatchEvent(new Event('input', {bubbles:true})); return 1; })()`);
+  await ev(`(() => { const f = document.querySelector('#view form.order-form'); const t = f.querySelectorAll('.line input[type=text]'); t[0].value = 'Phone stand'; t[0].dispatchEvent(new Event('input', {bubbles:true})); t[1].value = 'https://makerworld.com/abc'; t[1].dispatchEvent(new Event('input', {bubbles:true})); return 1; })()`);
   await sleep(300);
   check('draft stored while typing', await ev(`Object.values(JSON.parse(localStorage.getItem('ppt-order-drafts')||'{}')).some(d => d.lines[0].name === 'Phone stand')`));
   await cmd('Page.reload'); await sleep(3000);
   await ev("setMode('workshop','orders'); 1"); await sleep(1500);
   check('after reload: banner offers the unsaved order', await ev(`!!document.querySelector('.drafts') && /Phone stand/.test(document.querySelector('.drafts').textContent)`));
   await ev(`document.querySelector('.drafts .btn').click(); 1`); await sleep(500);
-  check('Continue restores name and link', await ev(`(() => { const t = document.querySelectorAll('#view form.order-form input[type=text]'); return t[0].value === 'Phone stand' && t[1].value === 'https://makerworld.com/abc'; })()`));
+  check('Continue restores name and link', await ev(`(() => { const t = document.querySelectorAll('#view form.order-form .line input[type=text]'); return t[0].value === 'Phone stand' && t[1].value === 'https://makerworld.com/abc'; })()`));
   const draftKey = await ev(`Object.keys(JSON.parse(localStorage.getItem('ppt-order-drafts')||'{}'))[0]`);
   // choose a colour and save
-  await ev(`(() => { const f = document.querySelector('#view form.order-form'); const s = f.querySelector('select:not([class])'); const sels = f.querySelectorAll('select'); sels[2].value = 'PLA'; sels[2].dispatchEvent(new Event('change', {bubbles:true})); return 1; })()`); await sleep(200);
+  await ev(`(() => { const f = document.querySelector('#view form.order-form'); const s = f.querySelector('select:not([class])'); const sels = f.querySelectorAll('.line-cols select'); sels[1].value = 'PLA'; sels[1].dispatchEvent(new Event('change', {bubbles:true})); return 1; })()`); await sleep(200);
   await ev(`(() => { const chip = [...document.querySelectorAll('#view form.order-form .chip')].find(c => /Black/.test(c.textContent)); chip.click(); return 1; })()`); await sleep(200);
-  await ev(`document.querySelector('#view form.order-form button[type=submit]').click(); 1`); await sleep(800);
+  await ev(`(() => { const f = document.querySelector('#view form.order-form'); const n = f.querySelector('.name-prio input'); n.value = n.value || 'Test order'; n.dispatchEvent(new Event('input', {bubbles:true})); const p = f.querySelector('.name-prio select'); p.value = '1'; p.dispatchEvent(new Event('change', {bubbles:true})); return 1; })()`); await ev(`document.querySelector('#view form.order-form button[type=submit]').click(); 1`); await sleep(800);
   const sent = await ev(`JSON.stringify(window.__sent)`);
   const s0 = JSON.parse(sent)[0] || {};
   check('saved with the same key as the draft (no duplicate order)', s0.key === draftKey);
+  check('order name and priority are sent', s0.name === 'Test order' && s0.priority === 1);
   check('draft removed after saving', await ev(`Object.keys(JSON.parse(localStorage.getItem('ppt-order-drafts')||'{}')).length === 0`));
   // 2. edit an order: remove one product, change notes -> sends base + removed
   await ev(`window.__sent = []; document.querySelector('.card .actions button').click(); 1`); await sleep(600);
   await ev(`(() => { const f = document.querySelector('#view form.order-form'); const xs = f.querySelectorAll('.line-cols .icon.danger'); xs[1].click(); const n = f.querySelector('textarea'); n.value = 'new notes'; n.dispatchEvent(new Event('input', {bubbles:true})); return 1; })()`); await sleep(200);
-  await ev(`document.querySelector('#view form.order-form button[type=submit]').click(); 1`); await sleep(800);
+  await ev(`(() => { const f = document.querySelector('#view form.order-form'); const n = f.querySelector('.name-prio input'); n.value = n.value || 'Test order'; n.dispatchEvent(new Event('input', {bubbles:true})); const p = f.querySelector('.name-prio select'); p.value = '1'; p.dispatchEvent(new Event('change', {bubbles:true})); return 1; })()`); await ev(`document.querySelector('#view form.order-form button[type=submit]').click(); 1`); await sleep(800);
   const e0 = JSON.parse(await ev(`JSON.stringify(window.__sent)`))[0] || {};
   check('edit sends what it loaded (base)', !!e0.base && e0.base.notes === 'old notes' && e0.base.pieces.length === 2);
   check('edit sends the removed product explicitly', JSON.stringify(e0.removed) === '["line-bbbbbbbb"]' && e0.pieces.length === 1);

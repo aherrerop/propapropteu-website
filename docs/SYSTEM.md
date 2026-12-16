@@ -72,6 +72,10 @@ customer accounts) are untouched.
 | `tools/run-tests.js` | `npm test` — syntax, duplicate functions, router check, and the grouping rules |
 
 Rules that keep the data safe:
+- Orders have a required name (shown on every product card) and a priority 1-3 chosen by the manager (website orders: none until set; sorts as 2). The To-do puts groups holding a priority-1 piece first, then the old rules (`groupTodo_`).
+- Print history and Finances carry "Order name" and "Created by" (who made the order): filter Type = Personal and sum by Created by to see who printed how much for themselves.
+- Delivered filament: add the delivery to `PURCHASES` in Manage.gs; Materials shows it with "Add to stock" (once only, logged in Inventory › Purchases).
+- Managers stay logged in on their device until Log out (token in localStorage, 1 year, renewed on every visit). To log everyone out: change SESSION_SECRET in Script Properties.
 - Two people can edit the same order: the form sends what it loaded (`base`) and the products removed; `saveOrder` writes only the fields that person changed and never deletes products they did not remove (tested in run-tests.js).
 - Order forms are kept as drafts on the device (`Drafts` in js/admin.js, localStorage): after a reload or an expired login, Orders / To-do / Done offer "Continue" (same order key, so no duplicate). Browser test: tools/test-order-form.js.
 - Every tab is read by column **name**; new columns are added at the **end**.

@@ -31,7 +31,7 @@ var MUTATING = {
   placeOrder: 1, register: 1, reorder: 1, updateProfile: 1, getInvoice: 1, verifyPayment: 1,
   saveProduct: 1, deleteProduct: 1, saveMaterial: 1, deleteMaterial: 1, repurchase: 1, resetMaterials: 1,
   saveOrder: 1, deleteOrder: 1, setPrepared: 1, setGrams: 1, deletePiece: 1, printPiece: 1, failPiece: 1,
-  saveMaterials: 1, saveHighlights: 1, requestProp: 1, confirmPayment: 1, closeRequest: 1,
+  saveMaterials: 1, saveHighlights: 1, requestProp: 1, confirmPayment: 1, closeRequest: 1, addPurchase: 1,
   setupSystem: 1, saveSettings: 1, deleteClient: 1, addManager: 1, deleteManager: 1, purgeTest: 1
 };
 
@@ -72,7 +72,7 @@ function dispatch_(action, req) {
 
   // Customer-account actions (the public client portal).
   switch (action) {
-    case 'me':             return { ok: true, user: session };
+    case 'me':             return { ok: true, user: session, token: makeToken(session) };
     case 'myAccount':      return myAccount(session);
     case 'updateProfile':  return updateProfile(session, req.data || req);
     case 'reorder':        return reorder(session, req.id);
@@ -90,6 +90,8 @@ function dispatch_(action, req) {
     case 'saveHighlights': return saveHighlights(session, req.list);
     // Orders
     case 'listOrders':     return listOrders();
+    case 'listPurchases':  return listPurchases();
+    case 'addPurchase':    return addPurchase(session, req.id, req.mode);
     case 'listDone':       return listDone();
     case 'saveOrder':      return saveOrder(session, req.order);
     case 'deleteOrder':    return deleteOrder(session, req.key);
@@ -317,7 +319,9 @@ function reorder(session, orderId) {
 
 /* Stateless signed token: base64(payloadJson).hmacHex  */
 function makeToken(user) {
-  var payload = { email: user.email, name: user.name, role: user.role, exp: Date.now() + SESSION_TTL_MS };
+  // Managers stay logged in on their device until they log out: a long token, renewed on each visit.
+  var ttl = user.role === 'manager' ? 1000 * 60 * 60 * 24 * 365 : SESSION_TTL_MS;
+  var payload = { email: user.email, name: user.name, role: user.role, exp: Date.now() + ttl };
   var body = Utilities.base64EncodeWebSafe(JSON.stringify(payload));
   return body + '.' + hmacHex(body);
 }
@@ -516,7 +520,7 @@ function placeOrder(req) {
   ordersSh.appendRow(oHead.map(function (h) { var k = String(h).trim(); return oVals[k] != null ? oVals[k] : ''; }));
   logOps_('order', id, 'created', '', 'source ' + String(req.source || 'web') + ', total ' + total.toFixed(2));
   // A website order also lands in the to-do list (one alert email, material chosen later).
-  try { addWebOrderToTodo_(id, lines, total, String(req.note || ''), byId); } catch (e) { logErr_('addWebOrderToTodo ' + id, e); }
+  try { addWebOrderToTodo_(id, lines, total, String(req.note || ''), byId, name); } catch (e) { logErr_('addWebOrderToTodo ' + id, e); }
   // Keep the customer's details on the order (for the payment email + invoice), then send
   // email 1: the order summary with the bank details.
   phase_('order-customer', function () {
@@ -1223,7 +1227,7 @@ function logOps_(type, id, action, by, detail) {
 /* ================= RESILIENCE: version, health, self-test, recovery, visibility ================= */
 
 // Bump on every backend deploy so the dashboard can show which engine it's talking to.
-var ENGINE_VERSION = '2026-12-14.1';
+var ENGINE_VERSION = '2026-12-16.1';
 
 // Run a labelled phase: a failure is LOGGED (visible in Estat) and returned as a flag, never thrown.
 // Lets a multi-step action keep its critical result when a non-critical step fails.

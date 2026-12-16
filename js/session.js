@@ -9,17 +9,18 @@ const Admin = {
   tokenKey: "ppt-admin-token",
   userKey: "ppt-admin-user",
 
-  get token() { try { return sessionStorage.getItem(this.tokenKey); } catch (e) { return null; } },
-  get user() { try { return JSON.parse(sessionStorage.getItem(this.userKey) || "null"); } catch (e) { return null; } },
+  // Kept on the device (localStorage) so a phone stays logged in until "Log out".
+  get token() { try { return localStorage.getItem(this.tokenKey) || sessionStorage.getItem(this.tokenKey); } catch (e) { return null; } },
+  get user() { try { return JSON.parse(localStorage.getItem(this.userKey) || sessionStorage.getItem(this.userKey) || "null"); } catch (e) { return null; } },
 
   setSession(token, user) {
     try {
-      sessionStorage.setItem(this.tokenKey, token);
-      sessionStorage.setItem(this.userKey, JSON.stringify(user));
+      localStorage.setItem(this.tokenKey, token);
+      localStorage.setItem(this.userKey, JSON.stringify(user));
     } catch (e) { /* private mode */ }
   },
   clear() {
-    try { sessionStorage.removeItem(this.tokenKey); sessionStorage.removeItem(this.userKey); } catch (e) {}
+    try { localStorage.removeItem(this.tokenKey); localStorage.removeItem(this.userKey); sessionStorage.removeItem(this.tokenKey); sessionStorage.removeItem(this.userKey); } catch (e) {}
   },
 
   async call(action, payload) {
@@ -43,6 +44,7 @@ const Admin = {
     if (!this.token) { location.href = "acceso.html"; return false; }
     const r = await this.call("me");
     if (!r.ok) { this.clear(); location.href = "acceso.html"; return false; }
+    if (r.token) this.setSession(r.token, r.user || this.user);   // renewed: stays logged in
     return true;
   }
 };

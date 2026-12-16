@@ -111,6 +111,13 @@ if (sandbox.groupTodo_) {
   eq(g[0].label, 'PLA · Black', 'prepared group first');
   eq(g[0].pieces[0].id, 'p3', 'prepared piece first inside its group');
 
+  // priority (1 = most urgent) comes before everything else; no priority counts as 2
+  n = 0;
+  g = sandbox.groupTodo_([pc('PETG', 'White', { grams: 500, status: 'prepared' }), pc('PLA', 'Black', { grams: 10 }), pc('PLA', 'Black', { grams: 10, priority: 1 }), pc('ABS', 'Red', { priority: 3 })], []);
+  eq(g[0].label, 'PLA · Black', 'a group holding a priority-1 piece goes to the top (above prepared/heavier)');
+  eq(g[0].pieces[0].id, 'p3', 'inside a group, priority 1 first');
+  eq(g[g.length - 1].label, 'ABS · Red', 'priority-3 group goes below the unset (=2) ones');
+
   // "color not important" joins the SMALLEST group of its material
   n = 0;
   g = sandbox.groupTodo_([pc('PLA', 'Black', { grams: 200 }), pc('PLA', 'Red', { grams: 20 }), pc('PLA', '', { anyColor: true }), pc('PETG', 'White')], []);

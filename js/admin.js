@@ -68,6 +68,8 @@ function dot(hex, name) {
   return el("span", { class: "dot", style: "background:" + (translucent ? "radial-gradient(circle, #fff 0 26%, " + c + " 31%)" : c) });
 }
 const anyDot = () => el("span", { class: "dot any" });
+// Priority 1 / 2 / 3 (1 = most urgent); "–" while not chosen (website orders).
+const prioBadge = n => el("span", { class: "prio p" + (n || 0), title: "Priority (1 = most urgent)" }, [n ? String(n) : "–"]);
 
 // One dialog for every question: confirm, a number, and/or which roll.
 function dialog(o) {
@@ -363,7 +365,7 @@ async function renderOrders() {
   if (!r.data.length) return s.body.replaceChildren(...[drafts, el("p", { class: "empty" }, ["No open orders."]), reqs].filter(Boolean));
   s.body.replaceChildren(...[drafts].filter(Boolean), el("div", { class: "list" }, r.data.map(o => el("div", { class: "card" }, [
     el("div", { class: "card-main" }, [
-      el("div", { class: "card-title" }, ["#" + o.no + " · " + o.type + (o.price !== "" ? " · " + euro(o.price) : "") + (o.source === "web" ? " · website" : "")]),
+      el("div", { class: "card-title" }, [prioBadge(o.priority), (o.name ? o.name + " · " : "") + "#" + o.no + " · " + o.type + (o.price !== "" ? " · " + euro(o.price) : "") + (o.source === "web" ? " · website" : "")]),
       el("div", { class: "card-meta" }, [o.pieces.map(p => (p.status === "printed" ? "✓ " : "") + (p.copies > 1 ? p.copies + "× " : "") + p.name + " (" + (p.material ? p.material + " " + (p.anyColor ? "any color" : p.color) : "material not set") + ")").join(" · ") || "—"]),
       o.notes ? el("div", { class: "card-meta" }, [o.notes]) : null,
       o.printed ? el("div", { class: "card-meta" }, [o.open ? o.printed + " already printed" : "All printed"]) : null,
@@ -407,7 +409,7 @@ function requestsBlock(list, mount) {
       el("div", { class: "actions" }, [
         el("button", { type: "button", class: "btn ghost small", onclick: () => orderForm(null, {
           mount, done: renderOrders,
-          prefill: { name: q.what.split("\n")[0].slice(0, 60), link: q.link, copies: Math.max(1, parseInt(q.quantity, 10) || 1),
+          prefill: { orderName: q.name + (q.company ? " (" + q.company + ")" : ""), name: q.what.split("\n")[0].slice(0, 60), link: q.link, copies: Math.max(1, parseInt(q.quantity, 10) || 1),
             notes: "Prop request from " + q.name + (q.company ? " (" + q.company + ")" : "") + " — " + q.email + (q.phone ? ", " + q.phone : "") +
               (q.needBy ? "\nNeeded by: " + q.needBy : "") + (q.colour ? "\nColours: " + q.colour : "") + "\n" + q.what },
           requestId: q.id
@@ -464,10 +466,14 @@ function orderForm(order, opts) {
   const key = dr ? dr.key : (isNew ? newId() : order.key);
   const no = dr ? dr.no : (isNew ? "" : order.no), isDone = dr ? dr.done : !!(order && order.done);
   const snap = p => ({ id: p.id, productId: p.productId, name: p.name, link: p.link, material: p.material, color: p.color, anyColor: p.anyColor, copies: p.copies, grams: p.grams });
-  const base = dr ? dr.base : (isNew ? null : { type: order.type, price: order.price, notes: order.notes, pieces: order.pieces.map(snap) });
+  const pre0 = (!dr && !order && opts.prefill) || null;
+  const base = dr ? dr.base : (isNew ? null : { name: order.name, priority: order.priority, type: order.type, price: order.price, notes: order.notes, pieces: order.pieces.map(snap) });
   const removed = dr ? (dr.removed || []).slice() : [];
   const requestId = dr ? dr.requestId : (opts.requestId || "");
   const lines = dr ? dr.lines.map(l => Object.assign({}, l)) : (isNew ? [] : order.pieces.map(p => Object.assign({}, p)));
+  const oname = text(dr ? dr.name : (isNew ? (pre0 ? pre0.orderName || "" : "") : order.name), "e.g. Bodega set, Marc's brackets…");
+  const prioNow = String(dr ? dr.priority : (isNew ? "" : order.priority));
+  const prio = el("select", {}, [el("option", { value: "" }, ["Choose…"])].concat(["1", "2", "3"].map(n => el("option", { value: n, selected: prioNow === n }, [n + (n === "1" ? " — most urgent" : n === "3" ? " — least urgent" : "")]))));
   const typeNow = dr ? dr.type : (isNew ? ORDER_TYPES[0] : order.type);
   const type = el("select", {}, ORDER_TYPES.map(t => el("option", { value: t, selected: typeNow === t }, [t])));
   const price = number(dr ? dr.price : (isNew ? "" : order.price), "agreed price", "0.01");
@@ -517,13 +523,15 @@ function orderForm(order, opts) {
 
   // Draft: written on every change, removed after saving or cancelling.
   const title = isNew ? "New order" : "Edit order #" + no + (isDone ? " (done)" : "");
-  const keepDraft = () => Drafts.put({ key, isNew, no, done: isDone, title, type: type.value, price: price.value, notes: notes.value,
+  const keepDraft = () => Drafts.put({ key, isNew, no, done: isDone, title, name: oname.value, priority: prio.value, type: type.value, price: price.value, notes: notes.value,
     lines: lines.map(l => Object.assign({}, l)), removed, base, requestId, weights: !!opts.weights, savedAt: Date.now() });
 
   const save = el("button", { class: "btn", type: "submit" }, ["Save order"]);
   const form = el("form", { class: "panel order-form", onsubmit: async e => {
     e.preventDefault();
     if (save.disabled) return;
+    if (!oname.value.trim()) { oname.focus(); return toast("Give the order a name.", "err"); }
+    if (!prio.value) { prio.focus(); return toast("Choose the priority: 1 (most urgent), 2 or 3.", "err"); }
     if (!lines.length) return toast("Add at least one product.", "err");
     for (const l of lines) {
       if (!String(l.name || "").trim()) return toast("Every product needs a name.", "err");
@@ -533,7 +541,7 @@ function orderForm(order, opts) {
     keepDraft();
     const pieces = lines.map(snap);
     save.disabled = true; save.textContent = "Saving…";
-    const r = await api("saveOrder", { order: { key, type: type.value, price: price.value, notes: notes.value, pieces, base, removed } });
+    const r = await api("saveOrder", { order: { key, name: oname.value.trim(), priority: Number(prio.value), type: type.value, price: price.value, notes: notes.value, pieces, base, removed } });
     save.disabled = false; save.textContent = "Save order";
     if (!r.ok) return fail(r);                                  // the draft stays: nothing is lost
     Drafts.drop(key);
@@ -544,6 +552,7 @@ function orderForm(order, opts) {
   } }, [
     el("h2", {}, [title]),
     dr ? el("p", { class: "hint" }, ["Restored from what you typed before (" + new Date(dr.savedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) + "). Check it and save."]) : null,
+    el("div", { class: "cols name-prio" }, [field("Order name", oname), field("Priority", prio)]),
     el("div", { class: "cols c2" }, [field("Order type", type), field("Price (€)", price)]),
     field("Products", el("div", {}, [rows, el("button", { type: "button", class: "btn ghost", style: "margin-top:10px", onclick: () => { addLine(); keepDraft(); } }, ["Add product"])])),
     field("Notes", notes),
@@ -567,7 +576,7 @@ const Drafts = {
   put(dr) {
     const d = this.all();
     // An untouched new form is not worth keeping.
-    const empty = dr.isNew && !dr.notes && !dr.price && dr.lines.every(l => !String(l.name || "").trim() && !l.link);
+    const empty = dr.isNew && !dr.notes && !dr.price && !String(dr.name || "").trim() && dr.lines.every(l => !String(l.name || "").trim() && !l.link);
     if (empty) delete d[dr.key]; else d[dr.key] = dr;
     this.write(d);
   },
@@ -579,7 +588,7 @@ const Drafts = {
     const box = el("div", { class: "drafts" }, [
       el("strong", {}, ["Unsaved " + (list.length === 1 ? "order" : "orders") + " on this device"]),
       ...list.map(dr => el("div", { class: "draft-row" }, [
-        el("span", {}, [dr.title + (dr.lines[0] && dr.lines[0].name ? " — " + dr.lines[0].name : "") + " · " + new Date(dr.savedAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })]),
+        el("span", {}, [dr.title + (dr.name ? " — " + dr.name : (dr.lines[0] && dr.lines[0].name ? " — " + dr.lines[0].name : "")) + " · " + new Date(dr.savedAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })]),
         el("span", { class: "draft-actions" }, [
           el("button", { type: "button", class: "btn small", onclick: () => { box.remove(); orderForm(null, { mount, done, draft: dr, weights: dr.weights }); } }, ["Continue"]),
           el("button", { type: "button", class: "link-btn", onclick: async () => {
@@ -607,7 +616,7 @@ async function renderDone() {
   const day = d => { const x = new Date(d); return isNaN(x) ? "" : x.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); };
   s.body.replaceChildren(...[drafts].filter(Boolean), el("div", { class: "list" }, r.data.map(o => el("div", { class: "card" }, [
     el("div", { class: "card-main" }, [
-      el("div", { class: "card-title" }, ["#" + o.no + " · " + o.type + (o.price !== "" ? " · " + euro(o.price) : "") + (o.source === "web" ? " · website" : "") + " · done " + day(o.completedAt)]),
+      el("div", { class: "card-title" }, [(o.name ? o.name + " · " : "") + "#" + o.no + " · " + o.type + (o.price !== "" ? " · " + euro(o.price) : "") + (o.source === "web" ? " · website" : "") + " · done " + day(o.completedAt)]),
       el("div", { class: "card-meta" }, [o.pieces.map(p => (p.copies > 1 ? p.copies + "× " : "") + p.name + " (" + p.material + " " + p.color + (p.grams !== "" ? ", " + grams(p.grams) : "") + ")").join(" · ") || "—"]),
       o.customer ? el("div", { class: "card-meta" }, [o.customer]) : null,
       o.notes ? el("div", { class: "card-meta" }, [o.notes]) : null
@@ -687,7 +696,7 @@ function todoCard(p, s) {
 
   card = el("div", { class: "todo" + (prepared ? " prepared" : ""), onclick: () => { details.hidden = !details.hidden; } }, [
     el("div", { class: "card-main" }, [
-      el("div", { class: "tags" }, [el("span", { class: "tag" }, ["#" + p.orderNo + " · " + p.orderType]), prepared ? el("span", { class: "tag ok" }, ["Prepared"]) : null]),
+      el("div", { class: "tags" }, [prioBadge(p.priority), el("span", { class: "tag order-name" }, [(p.orderName ? p.orderName + " · " : "") + "#" + p.orderNo + " · " + p.orderType]), prepared ? el("span", { class: "tag ok" }, ["Prepared"]) : null]),
       el("div", { class: "card-title" }, [p.name + (p.copies > 1 ? "  × " + p.copies : "")]),
       el("div", { class: "card-meta" }, [p.material ? (p.material + " · " + (p.anyColor ? "Color not important" : p.color)) : "Material not set"]),
       details
@@ -713,17 +722,38 @@ async function editFromTodo(p, s) {
 }
 
 /* ============================ MATERIALS ============================ */
+// Deliveries whose rolls are not in stock yet. "Add to stock" adds every roll (1 roll = 1000 g;
+// colours not in Materials yet are created at 13 €/roll). "Already entered" only hides it.
+// Each delivery can only ever be added once.
+function purchasesBox(list) {
+  return list.map(p => el("div", { class: "purchase" }, [
+    el("strong", {}, ["Delivered — add to stock?"]), el("div", { class: "hint" }, [p.label]),
+    el("ul", {}, p.items.map(i => el("li", {}, [dot(i.hex, i.color), i.rolls + " × " + i.material + " " + i.color + (i.exists ? " (now " + grams(i.grams) + ")" : " — new colour")]))),
+    el("div", { class: "foot" }, [
+      el("button", { type: "button", class: "btn small", onclick: async e => {
+        e.target.disabled = true;
+        const d = await api("addPurchase", { id: p.id, mode: "add" }); e.target.disabled = false;
+        if (!d.ok) return fail(d); toast(d.already ? "Already added before." : "Added " + grams(d.added) + " to stock."); renderMaterials();
+      } }, ["Add to stock"]),
+      el("button", { type: "button", class: "link-btn", onclick: async () => {
+        if (!(await dialog({ title: "Already entered by hand?", text: "Nothing is added; this box just goes away.", ok: "Hide it" }))) return;
+        const d = await api("addPurchase", { id: p.id, mode: "skip" }); if (!d.ok) return fail(d); renderMaterials();
+      } }, ["Already entered"])
+    ])
+  ]));
+}
+
 // Several rows can be opened with the pencil (or added) and are saved together in one go.
 async function renderMaterials() {
   const editing = [];
   const save = el("button", { class: "btn", hidden: true, onclick: saveAll }, ["Save changes"]);
   const cancel = el("button", { class: "link-btn", hidden: true, onclick: renderMaterials }, ["Cancel"]);
   const s = screen("Materials", cancel, save, el("button", { class: "btn ghost", onclick: () => editRow(null) }, ["New material"]));
-  const r = await loadMaterials();
+  const [r, pu] = await Promise.all([loadMaterials(), api("listPurchases")]);
   if (!s.alive()) return;
   if (!r.ok) { s.body.replaceChildren(); return fail(r); }
   const sections = {};
-  s.body.replaceChildren(...MATERIAL_TYPES.map(type => {
+  s.body.replaceChildren(...purchasesBox(pu.ok ? pu.data : []), ...MATERIAL_TYPES.map(type => {
     const items = State.materials.filter(m => m.material === type);
     sections[type] = el("div", { class: "list" }, items.length ? items.map(row) : []);
     return el("div", { class: "mat-section" }, [el("h2", {}, [type]), sections[type]]);

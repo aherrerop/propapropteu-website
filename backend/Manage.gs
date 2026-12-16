@@ -23,13 +23,14 @@ var ORDER_TYPES = ['Product', 'Prototype', 'Personal'];
 // The tabs this file owns: [spreadsheet, tab name, columns]. New columns go at the END only.
 var MG = {
   orders:    ['ops', 'Order list', ['key', 'no', 'created', 'by', 'type', 'price', 'notes', 'source', 'status', 'completedAt', 'emailSent',
-              'customerName', 'email', 'phone', 'address', 'company', 'nif', 'billingAddress', 'lang', 'items', 'paidAt', 'invoiceNo', 'invoiceUrl', 'payEmailAt', 'delivery', 'printMin']],
+              'customerName', 'email', 'phone', 'address', 'company', 'nif', 'billingAddress', 'lang', 'items', 'paidAt', 'invoiceNo', 'invoiceUrl', 'payEmailAt', 'delivery', 'printMin', 'name', 'priority']],
   pieces:    ['ops', 'Pieces', ['id', 'orderKey', 'orderNo', 'created', 'productId', 'name', 'link', 'material', 'color', 'anyColor', 'copies', 'grams', 'status', 'preparedAt', 'printedAt', 'roll', 'cost', 'deducted', 'fixes']],
-  history:   ['ops', 'Print history', ['Date', 'Order', 'Type', 'Product', 'Link', 'Copies', 'Material', 'Color', 'Grams', 'Cost (EUR)', 'Stock left (g)', 'By', 'Piece ID', 'Result']],
-  deleted:   ['ops', 'Deleted', ['Date', 'Order', 'Type', 'Product', 'Link', 'Copies', 'Material', 'Color', 'Order notes', 'By', 'Piece ID']],
-  finances:  ['finance', 'Finances', ['Completed', 'Order', 'Type', 'Products', 'Grams', 'Selling price (EUR)', 'Internal cost (EUR)', 'Profit (EUR)', 'Notes', 'Order key', 'Failed prints (g)']],
+  history:   ['ops', 'Print history', ['Date', 'Order', 'Type', 'Product', 'Link', 'Copies', 'Material', 'Color', 'Grams', 'Cost (EUR)', 'Stock left (g)', 'By', 'Piece ID', 'Result', 'Order name', 'Created by']],
+  deleted:   ['ops', 'Deleted', ['Date', 'Order', 'Type', 'Product', 'Link', 'Copies', 'Material', 'Color', 'Order notes', 'By', 'Piece ID', 'Order name']],
+  finances:  ['finance', 'Finances', ['Completed', 'Order', 'Type', 'Products', 'Grams', 'Selling price (EUR)', 'Internal cost (EUR)', 'Profit (EUR)', 'Notes', 'Order key', 'Failed prints (g)', 'Order name', 'Created by']],
   tobuy:     ['inv', 'To buy', ['Date', 'Material', 'Color', 'Rolls', 'Cost per roll (EUR)', 'Added by']],
-  materials: ['inv', 'Filaments', ['material', 'color', 'hex', 'grams', 'costPerRoll', 'lastTx']]
+  materials: ['inv', 'Filaments', ['material', 'color', 'hex', 'grams', 'costPerRoll', 'lastTx']],
+  purchases: ['inv', 'Purchases', ['id', 'date', 'by', 'result', 'items']]
 };
 
 /* ---------- sheet access: each tab is read ONCE per request, rows become objects ---------- */
@@ -208,6 +209,11 @@ function saveOrder(session, o) {
   var type = ORDER_TYPES.indexOf(String(o.type)) >= 0 ? String(o.type) : 'Product';
   var price = (o.price === '' || o.price == null) ? '' : money_(o.price);
   var notes = String(o.notes || '').trim();
+  // Order name (shown on every product of the order) and priority 1-3 (1 = most urgent), chosen by
+  // the manager. Checked only when the form sends them (an older open page does not).
+  var oname = String(o.name == null ? '' : o.name).trim().slice(0, 80), prio = [1, 2, 3].indexOf(Number(o.priority)) >= 0 ? Number(o.priority) : '';
+  if (o.name !== undefined && !oname) return { ok: false, error: 'name', message: 'Give the order a name.' };
+  if (o.priority !== undefined && prio === '') return { ok: false, error: 'priority', message: 'Choose the priority: 1 (most urgent), 2 or 3.' };
   if (!o.pieces || !o.pieces.length) return { ok: false, error: 'pieces', message: 'Add at least one product.' };
   var clean = [];
   for (var i = 0; i < o.pieces.length; i++) {
@@ -220,7 +226,7 @@ function saveOrder(session, o) {
 
   if (!order) {
     var no = nextOrderNo_(), now = new Date();
-    order = addRow_(ot, { key: key, no: no, created: now, by: who_(session), type: type, price: price, notes: notes, source: 'manual', status: 'active' });
+    order = addRow_(ot, { key: key, no: no, created: now, by: who_(session), type: type, price: price, notes: notes, source: 'manual', status: 'active', name: oname, priority: prio });
     clean.forEach(function (c) { newPiece_(key, no, now, c); });
     var mailed = notifyNewOrder_(order);
     return { ok: true, key: key, no: no, created: true, emailed: mailed };
@@ -256,7 +262,10 @@ function saveOrder(session, o) {
   }
 
   var wasDone = String(order.status) === 'completed', added = false, op = {};
-  [['type', type], ['price', price], ['notes', notes]].forEach(function (x) {
+  var fields = [['type', type], ['price', price], ['notes', notes]];
+  if (o.name !== undefined) fields.push(['name', oname]);
+  if (o.priority !== undefined) fields.push(['priority', prio]);
+  fields.forEach(function (x) {
     var f = x[0], v = x[1];
     if (base && sameVal_(v, base[f])) return;
     if (sameVal_(v, order[f])) return;
@@ -288,7 +297,7 @@ function removePiece_(r, order, session) {
   var dt = tbl_('deleted');
   if (!byKey_(dt, 'Piece ID', r.id))
     addRow_(dt, { 'Date': new Date(), 'Order': '#' + r.orderNo, 'Type': order ? order.type : '', 'Product': r.name, 'Link': r.link, 'Copies': Number(r.copies || 1),
-      'Material': r.material, 'Color': isTrue_(r.anyColor) ? 'Color not important' : r.color, 'Order notes': order ? order.notes : '', 'By': who_(session), 'Piece ID': r.id });
+      'Material': r.material, 'Color': isTrue_(r.anyColor) ? 'Color not important' : r.color, 'Order notes': order ? order.notes : '', 'By': who_(session), 'Piece ID': r.id, 'Order name': order ? order.name : '' });
   setRow_(tbl_('pieces'), r, { status: 'deleted' });
 }
 
@@ -354,7 +363,8 @@ function listOrders() {
       notes: String(o.notes || ''), source: String(o.source || ''), pieces: byOrder[String(o.key)] || [], printed: printed[String(o.key)] || 0,
       open: String(o.status) === 'active', customer: String(o.customerName || ''), email: String(o.email || ''), phone: String(o.phone || ''),
       address: String(o.address || ''), company: String(o.company || ''), nif: String(o.nif || ''),
-      paid: !!o.payEmailAt, invoiceNo: String(o.invoiceNo || ''), invoiceUrl: String(o.invoiceUrl || ''), delivery: String(o.delivery || '') });
+      paid: !!o.payEmailAt, invoiceNo: String(o.invoiceNo || ''), invoiceUrl: String(o.invoiceUrl || ''), delivery: String(o.delivery || ''),
+      name: String(o.name || ''), priority: o.priority === '' || o.priority == null ? '' : Number(o.priority), by: String(o.by || '') });
   });
   out.sort(function (a, b) { return b.no - a.no; });
   return { ok: true, data: out };
@@ -369,7 +379,8 @@ function listDone() {
     if (String(o.status) !== 'completed') return;
     out.push({ key: String(o.key), no: Number(o.no), created: iso_(o.created), completedAt: iso_(o.completedAt), type: String(o.type),
       price: o.price === '' ? '' : Number(o.price), notes: String(o.notes || ''), source: String(o.source || ''), customer: String(o.customerName || ''),
-      pieces: byOrder[String(o.key)] || [], done: true, open: false });
+      pieces: byOrder[String(o.key)] || [], done: true, open: false,
+      name: String(o.name || ''), priority: o.priority === '' || o.priority == null ? '' : Number(o.priority), by: String(o.by || '') });
   });
   out.sort(function (a, b) { return (b.completedAt > a.completedAt) ? 1 : (b.completedAt < a.completedAt ? -1 : b.no - a.no); });
   return { ok: true, data: out.slice(0, 300) };
@@ -420,14 +431,17 @@ function groupTodo_(pieces, mats) {
   sorted.forEach(function (p) { if (!p.material) group('?', '', '', 'Material not set').pieces.push(p); });
 
   var prepared = function (p) { return p.status === 'prepared' || p.status === 'printing'; };
+  // Priority 1 = most urgent; no priority yet (website orders) counts as 2.
+  var prio = function (p) { var n = Number(p.priority); return n >= 1 && n <= 3 ? n : 2; };
   list.forEach(function (g) {
-    g.pieces.sort(function (a, b) { return (prepared(b) ? 1 : 0) - (prepared(a) ? 1 : 0) || byTime(a, b); });
+    g.pieces.sort(function (a, b) { return (prio(a) - prio(b)) || (prepared(b) ? 1 : 0) - (prepared(a) ? 1 : 0) || byTime(a, b); });
+    g.priority = g.pieces.reduce(function (m, p) { return Math.min(m, prio(p)); }, 3);
     g.grams = weight(g);
     g.hasPrepared = g.pieces.some(prepared);
     g.oldest = g.pieces.reduce(function (m, p) { return (!m || String(p.created) < m) ? String(p.created) : m; }, '');
   });
   list.sort(function (a, b) {
-    return ((a.key === '?') - (b.key === '?')) || ((b.hasPrepared ? 1 : 0) - (a.hasPrepared ? 1 : 0)) || (b.grams - a.grams) || a.oldest.localeCompare(b.oldest);
+    return ((a.key === '?') - (b.key === '?')) || (a.priority - b.priority) || ((b.hasPrepared ? 1 : 0) - (a.hasPrepared ? 1 : 0)) || (b.grams - a.grams) || a.oldest.localeCompare(b.oldest);
   });
   return list;
 }
@@ -441,6 +455,7 @@ function todo() {
     if (!isActive_(String(p.status))) return;
     var v = pieceView_(p), o = orders[v.orderKey] || {};
     v.orderType = String(o.type || ''); v.orderPrice = (o.price === '' || o.price == null) ? '' : Number(o.price); v.orderNotes = String(o.notes || '');
+    v.orderName = String(o.name || ''); v.priority = (o.priority === '' || o.priority == null) ? '' : Number(o.priority);
     pieces.push(v);
   });
   var mats = readMaterials();
@@ -513,7 +528,7 @@ function printPiece(session, id, roll) {
   var order = byKey_(tbl_('orders'), 'key', p.orderKey), ht = tbl_('history');
   if (!byKey_(ht, 'Piece ID', p.id))
     addRow_(ht, { 'Date': new Date(), 'Order': '#' + p.orderNo, 'Type': order ? order.type : '', 'Product': p.name, 'Link': p.link, 'Copies': Number(p.copies || 1),
-      'Material': m.material, 'Color': m.color, 'Grams': grams, 'Cost (EUR)': cost, 'Stock left (g)': left, 'By': who_(session), 'Piece ID': p.id, 'Result': 'Printed' });
+      'Material': m.material, 'Color': m.color, 'Grams': grams, 'Cost (EUR)': cost, 'Stock left (g)': left, 'By': who_(session), 'Piece ID': p.id, 'Result': 'Printed', 'Order name': order ? order.name : '', 'Created by': order ? order.by : '' });
 
   // 4. Done: it leaves the to-do.  5. Last piece of the order -> one finance row.
   setRow_(pt, p, { status: 'printed', cost: cost });
@@ -541,7 +556,7 @@ function failPiece(session, id, grams, roll, tx) {
   if (String(m.lastTx) !== txId) { left = Math.max(0, left - g); setRow_(mt, m, { grams: left, lastTx: txId }); }
   var order = byKey_(tbl_('orders'), 'key', p.orderKey);
   addRow_(ht, { 'Date': new Date(), 'Order': '#' + p.orderNo, 'Type': order ? order.type : '', 'Product': p.name, 'Link': p.link, 'Copies': Number(p.copies || 1),
-    'Material': m.material, 'Color': m.color, 'Grams': g, 'Cost (EUR)': money_(g * Number(m.costPerRoll || 0) / 1000), 'Stock left (g)': left, 'By': who_(session), 'Piece ID': txId, 'Result': 'Failed' });
+    'Material': m.material, 'Color': m.color, 'Grams': g, 'Cost (EUR)': money_(g * Number(m.costPerRoll || 0) / 1000), 'Stock left (g)': left, 'By': who_(session), 'Piece ID': txId, 'Result': 'Failed', 'Order name': order ? order.name : '', 'Created by': order ? order.by : '' });
   return { ok: true, stockLeft: left };
 }
 
@@ -581,18 +596,18 @@ function refreshFinance_(order) {
     });
     var price = Number(order.price || 0), row = byKey_(ft, 'Order key', key);
     var vals = { 'Order': '#' + order.no, 'Type': order.type, 'Products': names.join(', '), 'Grams': grams,
-      'Selling price (EUR)': money_(price), 'Internal cost (EUR)': money_(cost), 'Profit (EUR)': money_(price - cost), 'Notes': order.notes, 'Order key': key, 'Failed prints (g)': waste };
+      'Selling price (EUR)': money_(price), 'Internal cost (EUR)': money_(cost), 'Profit (EUR)': money_(price - cost), 'Notes': order.notes, 'Order key': key, 'Failed prints (g)': waste, 'Order name': order.name, 'Created by': order.by };
     if (row) setRow_(ft, row, vals); else { vals['Completed'] = new Date(); addRow_(ft, vals); }
   }
 }
 
 // A checkout on the public website also lands in the to-do (material still to be chosen).
-function addWebOrderToTodo_(orderId, lines, total, note, products) {
+function addWebOrderToTodo_(orderId, lines, total, note, products, customer) {
   var ot = tbl_('orders');
   if (byKey_(ot, 'key', orderId)) return;
   var no = nextOrderNo_(), now = new Date();
   var order = addRow_(ot, { key: orderId, no: no, created: now, by: 'website', type: 'Product', price: money_(total),
-    notes: 'Web order ' + orderId + (note ? ' — ' + note : ''), source: 'web', status: 'active' });
+    notes: 'Web order ' + orderId + (note ? ' — ' + note : ''), source: 'web', status: 'active', name: 'Website — ' + (customer || orderId), priority: '' });
   lines.forEach(function (l, i) {
     // Material, colour and weight come from what was set for that product (Products screen).
     var pr = (products && products[l.id]) || {}, qty = Math.max(1, Number(l.qty || 1));
@@ -602,6 +617,45 @@ function addWebOrderToTodo_(orderId, lines, total, note, products) {
       grams: pr.weightG ? Number(pr.weightG) * qty : '' });
   });
   notifyNewOrder_(order);
+}
+
+/* ============================ DELIVERED ROLLS ============================ */
+// Filament deliveries waiting to be put into Materials. The Materials screen shows each one with
+// "Add to stock" (adds the rolls: 1 roll = 1000 g) or "Already entered" (just hides it). Each
+// delivery is done once: it is logged in Inventory › Purchases and every roll remembers it (lastTx).
+var PURCHASES = [
+  { id: 'bambu-delivered-2026-12-01', label: 'Bambu Lab — delivered 1 Dec (tracking 385492143211)', items: [
+    ['PLA', 'Black', 2, '#000000'], ['PLA', 'Jade White', 2, '#FFFFFF'], ['PETG', 'Pine Green', 1, '#1F5C45'], ['PETG', 'Dark Brown', 2, '#4D3324'],
+    ['PETG', 'Reflex Blue', 1, '#2D4FCF'], ['PETG', 'White', 2, '#FFFFFF'], ['PETG', 'Black', 3, '#000000']] },
+  { id: 'bambu-delivered-2026-11-30', label: 'Bambu Lab — delivered 30 Nov (tracking 0280010280017026297668)', items: [
+    ['ABS', 'Navy Blue', 1, '#0C2340'], ['PLA', 'Beige', 1, '#F7E6DE'], ['PETG', 'Matte White', 2, '#FFFFFF']] },
+  { id: 'bambu-delivered-2026-12-b', label: 'Bambu Lab — December order', items: [
+    ['PETG', 'Matte Black', 1, '#1A1A1A'], ['PETG', 'Translucent Light Blue', 1, '#A8D8F0'], ['PETG', 'Translucent Teal', 1, '#3CC8B4'],
+    ['PETG', 'Translucent Clear', 2, '#F0F0F0'], ['PLA', 'Tough+ Black', 2, '#111111'], ['ABS', 'Azure', 1, '#3B9BE0'], ['ABS', 'Navy Blue', 1, '#0C2340'],
+    ['ABS', 'Olive', 2, '#5A7A30'], ['ABS', 'White', 2, '#FFFFFF'], ['PLA', 'Cocoa Brown', 1, '#6F4E37'], ['PLA', 'Black', 2, '#000000']] }
+];
+function listPurchases() {
+  var done = {}; tbl_('purchases').rows.forEach(function (r) { done[String(r.id)] = true; });
+  var mt = tbl_('materials');
+  return { ok: true, data: PURCHASES.filter(function (p) { return !done[p.id]; }).map(function (p) {
+    return { id: p.id, label: p.label, items: p.items.map(function (i) { var m = findMat_(mt, matId(i[0], i[1])); return { material: i[0], color: i[1], rolls: i[2], hex: i[3], exists: !!m, grams: m ? Number(m.grams || 0) : 0 }; }) };
+  }) };
+}
+function addPurchase(session, id, mode) {
+  var p = null; PURCHASES.forEach(function (x) { if (x.id === String(id)) p = x; });
+  if (!p) return { ok: false, error: 'notfound', message: 'Delivery not found.' };
+  var pt = tbl_('purchases');
+  if (byKey_(pt, 'id', p.id)) return { ok: true, already: true };
+  var mt = tbl_('materials'), tx = 'buy:' + p.id, added = 0;
+  if (mode !== 'skip') p.items.forEach(function (i) {
+    var m = findMat_(mt, matId(i[0], i[1])), g = Number(i[2]) * 1000;
+    if (!m) { addRow_(mt, { material: i[0], color: i[1], hex: i[3], grams: g, costPerRoll: 13, lastTx: tx }); added += g; return; }
+    if (String(m.lastTx) === tx) return;                       // already added by an interrupted try
+    setRow_(mt, m, { grams: Number(m.grams || 0) + g, lastTx: tx }); added += g;
+  });
+  addRow_(pt, { id: p.id, date: new Date(), by: who_(session), result: mode === 'skip' ? 'Already entered by hand' : 'Added ' + added + ' g',
+    items: p.items.map(function (i) { return i[2] + 'x ' + i[0] + ' ' + i[1]; }).join(', ') });
+  return { ok: true, added: added };
 }
 
 /* ============================ PRODUCTS ============================ */
