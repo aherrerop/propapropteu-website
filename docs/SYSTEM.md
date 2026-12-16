@@ -107,3 +107,17 @@ Drive `Backups` folder.
 | Stock looks wrong | `Print history` shows every deduction with the stock left after it. |
 | "Saved, but the website update failed" | The GitHub publish failed; save the product again. |
 | Website order shows "Material not set" | That product has no website material yet: set it in Products ("Website orders are printed in"), and fix this order with the pencil. |
+
+## Checking a change (the Roots & Roads method)
+
+Nothing is called done until all of these pass:
+
+1. `npm test` — exit code 0 and no ✗ line (not just the last line).
+2. Deploy the engine: `node tools/deploy-backend.js "msg"` (refuses to deploy if 1 fails).
+3. Live health: POST `{"action":"health"}` to the engine — every sheet, tab and column, mail quota, GitHub settings.
+4. Live self-test: POST `{"action":"selfTest"}` — real write paths on ZZTEST-ST data (orders, merge, to-do, printing, Done, roll correction, delivered rolls, prop request, login token), no emails, everything removed after; then health again: row counts must equal the ones before.
+5. Site: `node tools/site-check.js` — every public page, phone + computer, no JS/console errors or broken files.
+6. Management screens: `node tools/test-order-form.js http://127.0.0.1:8765/` (repo served locally).
+7. Then bless: `node tools/bless.js "note"` + a row in KNOWN_GOOD.md.
+
+(health/selfTest code: backend/SelfTest.gs. To curl: `curl -sL -H "Content-Type: text/plain" --data "{\"action\":\"health\"}" <engine /exec URL>`.)

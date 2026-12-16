@@ -31,7 +31,7 @@ var MUTATING = {
   placeOrder: 1, register: 1, reorder: 1, updateProfile: 1, getInvoice: 1, verifyPayment: 1,
   saveProduct: 1, deleteProduct: 1, saveMaterial: 1, deleteMaterial: 1, repurchase: 1, resetMaterials: 1,
   saveOrder: 1, deleteOrder: 1, setPrepared: 1, setGrams: 1, deletePiece: 1, printPiece: 1, failPiece: 1,
-  saveMaterials: 1, saveHighlights: 1, requestProp: 1, confirmPayment: 1, closeRequest: 1, addPurchase: 1,
+  saveMaterials: 1, saveHighlights: 1, requestProp: 1, confirmPayment: 1, closeRequest: 1, addPurchase: 1, selfTest: 1,
   setupSystem: 1, saveSettings: 1, deleteClient: 1, addManager: 1, deleteManager: 1, purgeTest: 1
 };
 
@@ -65,6 +65,8 @@ function dispatch_(action, req) {
   if (action === 'verifyPayment') return verifyPayment(req);
   if (action === 'requestFile')   return requestFile(req);
   if (action === 'requestProp')   return requestProp(req);
+  if (action === 'health')        return health();
+  if (action === 'selfTest')      return selfTest();
 
   // Everything else needs a valid session token.
   var session = verifyToken(req.token);
@@ -1227,7 +1229,7 @@ function logOps_(type, id, action, by, detail) {
 /* ================= RESILIENCE: version, health, self-test, recovery, visibility ================= */
 
 // Bump on every backend deploy so the dashboard can show which engine it's talking to.
-var ENGINE_VERSION = '2026-12-16.1';
+var ENGINE_VERSION = '2026-12-16.2';
 
 // Run a labelled phase: a failure is LOGGED (visible in Estat) and returned as a flag, never thrown.
 // Lets a multi-step action keep its critical result when a non-critical step fails.
@@ -1253,6 +1255,7 @@ function authorizeGmail() {
 
 // One place that sends mail: skips (and logs) when the quota is gone, logs any failure.
 function sendMail_(opts, where) {
+  if (SELFTEST_QUIET_) return true;                       // the live self-test never emails
   if (!canEmail_()) { logErr_('mail-quota', 'skipped ' + (where || '') + ' (Gmail quota ~0)'); return false; }
   try { MailApp.sendEmail(opts); return true; }
   catch (e) { logErr_('mail:' + (where || ''), e); return false; }

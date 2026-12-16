@@ -336,6 +336,7 @@ function fixPrinted_(session, p, c, type) {
 
 // The single "new order" alert. Sent once, only when the order row is first created.
 function notifyNewOrder_(order) {
+  if (SELFTEST_QUIET_) return false;                      // the live self-test never emails
   var sent = false, to = notifyEmail_();
   var subject = String(order.source) === 'web' ? 'New WEBSITE order added to the to-do list' : 'New order added to the to-do list';
   try { MailApp.sendEmail(to, subject, ''); sent = true; }
