@@ -30,7 +30,16 @@ function health() {
   });
   check('Clients › Requests', function () { var sh = ensureTab_('clients', 'Requests', REQUEST_COLS); return (sh.getLastRow() - 1) + ' rows'; });
   check('mail quota', function () { var q = MailApp.getRemainingDailyQuota(); if (q < 5) throw new Error('only ' + q + ' emails left today'); return q + ' left today'; });
-  check('GitHub publish settings', function () { if (!prop('GH_TOKEN') || !prop('GH_REPO')) throw new Error('GH_TOKEN / GH_REPO missing'); return 'set'; });
+  // The key must actually be accepted by GitHub (an expired key silently stops product publishing).
+  check('GitHub publishing key', function () {
+    var token = prop('GH_TOKEN'), owner = prop('GH_OWNER'), repo = prop('GH_REPO');
+    if (!token || !owner || !repo) throw new Error('GH_TOKEN / GH_OWNER / GH_REPO missing');
+    var r = UrlFetchApp.fetch('https://api.github.com/repos/' + owner + '/' + repo, { headers: { Authorization: 'Bearer ' + token, 'X-GitHub-Api-Version': '2022-11-28' }, muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error('GitHub refuses the key (' + r.getResponseCode() + '): products saved in management do not reach the website');
+    var perms = (JSON.parse(r.getContentText()).permissions || {});
+    if (perms.push === false) throw new Error('the key cannot write to the repository');
+    return 'accepted';
+  });
   return { ok: ok, engine: ENGINE_VERSION, checks: checks };
 }
 
