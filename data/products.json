@@ -2,59 +2,67 @@
   "_readme": "Managed from the admin dashboard (acceso.html). Products come from the Google Sheet on Publish; 'labels' and this note are preserved. Manual edits here are overwritten on the next Publish.",
   "labels": [
     {
-      "id": "props",
+      "id": "neteja",
       "name": {
-        "ca": "Attrezzo",
-        "es": "Atrezo",
-        "en": "Props"
+        "ca": "Neteja",
+        "es": "Limpieza",
+        "en": "Cleaning"
       }
     },
     {
-      "id": "hardware",
+      "id": "penjar",
       "name": {
-        "ca": "Ferreteria escènica",
-        "es": "Ferretería escénica",
-        "en": "Stage hardware"
+        "ca": "Penjar",
+        "es": "Colgar",
+        "en": "Hanging"
       }
     },
     {
-      "id": "tools",
+      "id": "eina",
       "name": {
-        "ca": "Eines",
-        "es": "Herramientas",
-        "en": "Tools"
+        "ca": "Eina",
+        "es": "Herramienta",
+        "en": "Tool"
       }
     },
     {
-      "id": "consumables",
+      "id": "fungible",
       "name": {
-        "ca": "Consumibles",
-        "es": "Consumibles",
-        "en": "Consumables"
+        "ca": "Fungible",
+        "es": "Fungible",
+        "en": "Consumable"
       }
     },
     {
-      "id": "paint",
+      "id": "accessori",
       "name": {
-        "ca": "Pintura i acabats",
-        "es": "Pintura y acabados",
-        "en": "Paint & finishes"
+        "ca": "Accessori",
+        "es": "Accesorio",
+        "en": "Accessory"
       }
     },
     {
-      "id": "foam",
+      "id": "dressing",
       "name": {
-        "ca": "Escuma i EVA",
-        "es": "Espuma y EVA",
-        "en": "Foam & EVA"
+        "ca": "Dressing",
+        "es": "Dressing",
+        "en": "Set dressing"
       }
     },
     {
-      "id": "lighting",
+      "id": "cablejat",
       "name": {
-        "ca": "Il·luminació",
-        "es": "Iluminación",
-        "en": "Lighting"
+        "ca": "Cablejat",
+        "es": "Cableado",
+        "en": "Cable management"
+      }
+    },
+    {
+      "id": "seguretat",
+      "name": {
+        "ca": "Seguretat",
+        "es": "Seguridad",
+        "en": "Safety"
       }
     }
   ],
@@ -125,7 +133,8 @@
           },
           "value": "2 u. + cargols"
         }
-      ]
+      ],
+      "printMin": 0
     }
   ]
 }
