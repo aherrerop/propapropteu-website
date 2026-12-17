@@ -710,6 +710,17 @@ function fillLanguages_(v, html) {
 }
 
 // Save a product and put it on the public website straight away (no Publish button).
+// Maintenance (run from the computer: npm run fn -- setProductTags …): change only a product's
+// tags, keeping every other field, then publish. Not reachable from the website.
+function setProductTags(session, id, tags) {
+  var all = readProducts(), p = null;
+  all.forEach(function (x) { if (x.id === id) p = x; });
+  if (!p) return { ok: false, error: 'notfound', message: 'Product not found.' };
+  p.labels = validTags_(tags);
+  var saved = saveProduct(p);
+  if (!saved.ok) return saved;
+  return { ok: true, tags: p.labels, published: publish(session).ok };
+}
 function saveProductSimple(session, d) {
   d = d || {};
   if (!d.name || !String(d.name.en || '').trim()) return { ok: false, error: 'name', message: 'Enter the product name.' };
